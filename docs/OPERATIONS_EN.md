@@ -127,6 +127,8 @@ Keeping 2000 devices online does not require 2000 authentication threads. Only o
 
 Existing `.env` settings override new defaults: an existing `CROSSDESK_MAX_CONNECTIONS=2048` remains 2048. The requested TCP listen backlog is 4096, subject to the OS limit, while concurrent unopened connections remain capped at 128. These settings cover signaling and reconnect recovery; sustained online operation, concurrent remote sessions and TURN bandwidth still need tests on the deployment machine.
 
+The server tracks recent handshake source IPs up to the larger of 4096 and the effective connection limit, which accounts for available file descriptors. A full table rejects new sources. Known sources continue to use their individual rate limits. During a reconnect burst, compare `tracked_sources` with `source_tracking_limit` in the `Signal latency` log and check whether `source_tracking_rejections_total` increased.
+
 `Credential capacity` logs effective authentication settings. `Credential diagnostics` reports `active`, `waiting`, `queue_full_total`, `source_full_total`, `expired_total`, `source_rate_waits_total` and calculation timing every minute. `Connection diagnostics` also counts successful logins, authentication failures, busy responses, failure-cooldown responses and authentication timeouts. Persistent queue growth means arrivals exceed processing throughput; increasing workers alone cannot resolve source-rate waits.
 
 ### Retention and automatic cleanup

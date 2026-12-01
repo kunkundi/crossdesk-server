@@ -142,6 +142,8 @@ CLI 每次启动／新建连接发送 `{"type":"login","user_id":"cli"}`。成�
 
 现有 `.env` 的值会覆盖新默认值，例如保留 `CROSSDESK_MAX_CONNECTIONS=2048` 不会自动变成 8192。服务端请求的 TCP listen backlog 为 4096，实际值受操作系统上限约束；同时处理的未打开连接仍限制为 128。上述参数用于信令与重启恢复，不能代替目标机器上的持续在线、并发远控及 TURN 带宽压测。
 
+近期握手来源 IP 的记录上限取 4096 与有效连接上限中的较大值。有效上限会考虑文件描述符余量。记录表满时，服务端拒绝尚未记录的来源，已记录的来源继续按各自的限流规则处理。集中重连时，可在 `Signal latency` 日志中用 `tracked_sources` 和 `source_tracking_limit` 查看占用与容量。`source_tracking_rejections_total` 的增量是该时段因表满被拒绝的连接尝试次数。
+
 `Credential capacity` 记录实际生效的认证配置；`Credential diagnostics` 每分钟记录 `active`、`waiting`、`queue_full_total`、`source_full_total`、`expired_total`、`source_rate_waits_total` 及计算耗时。`Connection diagnostics` 同时记录登录成功、认证失败、繁忙响应、失败冷却响应和认证超时的累计次数。队列持续增长表示处理速度跟不上请求；`source_rate_waits_total` 增长表示来源额度等待，单独增加线程无法解除它。
 
 ### 数据保存与自动清理

@@ -94,6 +94,7 @@ class SignalServer {
   bool HandshakeLimitReached();
   void RetryAccept();
   void WakeAccept();
+  size_t SourceTrackingLimit() const;
   bool AdmitSource(const std::string& address);
   void CompleteHandshake(const std::shared_ptr<ConnectionState>& state,
                          bool success);
