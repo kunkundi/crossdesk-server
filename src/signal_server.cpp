@@ -390,6 +390,7 @@ void SignalServer::CompleteHandshake(
     const std::shared_ptr<ConnectionState>& state, bool success) {
   if (!state->handshake_pending) return;
   state->handshake_pending = false;
+  pending_handshakes_.erase(state->handle);
   auto it = handshake_sources_.find(state->source_address);
   if (it != handshake_sources_.end()) {
     auto& source = it->second;
@@ -564,6 +565,22 @@ void SignalServer::LogConnectionDiagnostics() {
       diagnostics_.reconnect_success, diagnostics_.reconnect_failed);
 }
 
+bool SignalServer::HandshakeLimitReached() {
+  if (pending_handshakes_.size() < max_handshakes_) return false;
+
+  // websocketpp marks failed connections closed before async TLS shutdown
+  // invokes FinishConnection. They no longer need a handshake slot.
+  for (auto it = pending_handshakes_.begin(); it != pending_handshakes_.end();) {
+    websocketpp::lib::error_code ec;
+    auto con = server_.get_con_from_hdl(*it, ec);
+    if (ec || !con || con->get_state() != websocketpp::session::state::connecting)
+      it = pending_handshakes_.erase(it);
+    else
+      ++it;
+  }
+  return pending_handshakes_.size() >= max_handshakes_;
+}
+
 void SignalServer::AcceptNext() {
   if (stopping_ || accept_pending_) return;
   const auto now = Clock::now();
@@ -573,17 +590,9 @@ void SignalServer::AcceptNext() {
     fd_connections_at_sample_ = connections_.size();
   }
   const auto estimated_fds = EstimateFileDescriptors();
-  size_t handshakes = 0;
-  for (const auto& entry : connections_) {
-    websocketpp::lib::error_code ec;
-    auto con = server_.get_con_from_hdl(entry.first, ec);
-    if (entry.second->handshake_pending && !ec && con &&
-        con->get_state() == websocketpp::session::state::connecting)
-      ++handshakes;
-  }
   const bool connection_limit =
       connections_.size() + pending_cleanup_ >= max_connections_;
-  const bool unopened_limit = handshakes >= max_handshakes_;
+  const bool unopened_limit = HandshakeLimitReached();
   const bool fd_sample_failed = fd_usage_.soft_limit >= 0 && estimated_fds < 0;
   const bool fd_limit = fd_usage_.soft_limit >= 0 && estimated_fds >= 0 &&
       estimated_fds + static_cast<int64_t>(fd_reserve_) >= fd_usage_.soft_limit;
@@ -675,6 +684,7 @@ void SignalServer::AcceptNext() {
       con->set_termination_handler([this](server::connection_ptr finished) {
         FinishConnection(finished);
       });
+      pending_handshakes_.insert(state->handle);
       con->start();
     } catch (const std::system_error& e) {
       CompleteHandshake(state, false);

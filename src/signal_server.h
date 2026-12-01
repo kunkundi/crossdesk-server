@@ -91,6 +91,7 @@ class SignalServer {
     std::deque<json> deferred_messages;
   };
   void AcceptNext();
+  bool HandshakeLimitReached();
   void RetryAccept();
   void WakeAccept();
   bool AdmitSource(const std::string& address);
@@ -173,6 +174,8 @@ class SignalServer {
   size_t max_connections_ = 8192;
   const size_t fd_reserve_ = 256;
   size_t max_handshakes_ = 128;
+  std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>>
+      pending_handshakes_;
   static constexpr int kListenBacklog = 4096;
   const long heartbeat_timeout_ms_ = 30000, check_interval_ms_ = 5000;
   const long authentication_timeout_ms_ = 15000, http_timeout_ms_ = 10000;
