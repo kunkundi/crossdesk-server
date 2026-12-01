@@ -69,6 +69,14 @@ sudo docker compose ps
 
 本文连接示例均使用 Compose 默认端口 **9099**；如果修改了端口，后续 URL 和客户端配置也要一起修改。直接运行二进制且不传端口参数时，程序默认使用 **9090**。
 
+### TURN 中继目的地址
+
+默认配置拒绝向三个 IPv4 私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地网段 `169.254.0.0/16` 和阿里云实例元数据地址 `100.100.100.200` 转发流量。局域网客户端仍可连接 TURN 服务并使用公网对端。
+
+如果确需通过 TURN 访问某台内网设备，在部署目录的 `compose.yaml` 中，向 `services.coturn.command` 添加一项，例如 `--allowed-peer-ip=192.168.50.20`。请替换为实际设备地址并保留五条拒绝规则。单个地址的允许规则优先于对应网段的拒绝规则。运行 `sudo docker compose config -q` 校验配置，再运行 `sudo docker compose up -d --no-deps coturn` 应用。重建会中断该实例上已有的中继会话。
+
+使用 `--external-ip=EXTERNAL_IP/INTERNAL_IP` 映射时，Coturn 会自动放行映射中的 `INTERNAL_IP`。如果该地址还承载 SSH、Web 等服务，可用宿主机防火墙限制 Coturn 发往此地址的流量，仅放行目的端口在 `MIN_PORT` 到 `MAX_PORT` 范围内且确由 Coturn 使用的中继连接及其回包。
+
 <a id="ice"></a>
 
 ### 会话 ICE 节点

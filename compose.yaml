@@ -90,6 +90,12 @@ services:
       - --new-log-timestamp
       - --cli=false
       - --no-multicast-peers
+      # Relay destinations: RFC 1918, IPv4 link-local, and Alibaba Cloud instance metadata.
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=100.100.100.200
       - --proc-user=nobody
       - --proc-group=nogroup
     mem_limit: "${COTURN_MEMORY_LIMIT:-512m}"
