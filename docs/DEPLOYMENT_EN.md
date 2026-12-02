@@ -69,6 +69,21 @@ sudo docker compose ps
 
 All connection examples below use the Compose default, **9099**. If you change it, update subsequent URLs and client settings as well. Running the binary directly without a port argument defaults to **9090**.
 
+### Protecting relay capacity (TURN quotas and bandwidth)
+
+CrossDesk's signaling service issues short-lived TURN credentials to any client that can log in to the server. Registration is open by default, so a public deployment can be used as a relay by strangers. The default configuration already denies relaying to private and cloud-metadata addresses; the following `.env` variables further bound how much relay capacity one deployment can consume:
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `COTURN_USER_QUOTA` | Concurrent TURN allocations per credential | `8` |
+| `COTURN_TOTAL_QUOTA` | Concurrent TURN allocations across the relay | `64` |
+| `COTURN_MAX_BPS` | Per-session bandwidth ceiling, bytes/second | `12500000` (~100 Mbit/s) |
+| `COTURN_BPS_CAPACITY` | Whole-relay bandwidth ceiling, bytes/second | `125000000` (~1 Gbit/s) |
+
+These map to Coturn's `--user-quota`, `--total-quota`, `--max-bps`, and `--bps-capacity`. A value of `0` disables the limit. After editing `.env`, apply with `sudo docker compose up -d --no-deps coturn`.
+
+Quotas cap how much can be consumed; they do not stop strangers from registering. If the server is only for your own or a fixed set of devices, the stronger option is to allow only trusted IPs to reach `9099` in the firewall / cloud security group, or keep signaling on a VPN / internal network only — TURN credentials are issued by signaling, so a client that cannot reach signaling cannot obtain them. Also disable the admin dashboard or restrict its source IPs. See [OPERATIONS_EN.md](OPERATIONS_EN.md) for operational and risk-control details.
+
 ### TURN relay destinations
 
 The default configuration denies relay traffic to the three private IPv4 ranges (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), the link-local range `169.254.0.0/16`, and the Alibaba Cloud instance metadata address `100.100.100.200`. Clients on a LAN can still connect to TURN and reach public peers.

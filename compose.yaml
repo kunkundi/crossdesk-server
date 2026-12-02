@@ -90,6 +90,11 @@ services:
       - --new-log-timestamp
       - --cli=false
       - --no-multicast-peers
+      # Cap relay capacity so a leaked or shared TURN credential cannot drain the link.
+      - "--user-quota=${COTURN_USER_QUOTA:-8}"
+      - "--total-quota=${COTURN_TOTAL_QUOTA:-64}"
+      - "--max-bps=${COTURN_MAX_BPS:-12500000}"
+      - "--bps-capacity=${COTURN_BPS_CAPACITY:-125000000}"
       # Relay destinations: RFC 1918, IPv4 link-local, and Alibaba Cloud instance metadata.
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
