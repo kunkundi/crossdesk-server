@@ -1,0 +1,71 @@
+--- a/asio/include/asio/ssl/detail/engine.hpp
++++ b/asio/include/asio/ssl/detail/engine.hpp
+@@ -33,6 +33,11 @@
+ class engine
+ {
+ public:
++  // Each BIO direction must fit in its corresponding transport buffer:
++  // want_output drains the pending ciphertext in a single get_output().
++  // Larger TLS records are transferred over multiple engine iterations.
++  enum { transport_buffer_size = 4 * 1024 };
++
+   enum want
+   {
+     // Returned by functions to indicate that the engine wants input. The input
+--- a/asio/include/asio/ssl/detail/impl/engine.ipp
++++ b/asio/include/asio/ssl/detail/impl/engine.ipp
+@@ -51,7 +51,8 @@
+ #endif // defined(SSL_MODE_RELEASE_BUFFERS)
+
+   ::BIO* int_bio = 0;
+-  ::BIO_new_bio_pair(&int_bio, 0, &ext_bio_, 0);
++  ::BIO_new_bio_pair(&int_bio, transport_buffer_size,
++      &ext_bio_, transport_buffer_size);
+   ::SSL_set_bio(ssl_, int_bio, int_bio);
+ }
+
+@@ -69,7 +70,8 @@
+ #endif // defined(SSL_MODE_RELEASE_BUFFERS)
+
+   ::BIO* int_bio = 0;
+-  ::BIO_new_bio_pair(&int_bio, 0, &ext_bio_, 0);
++  ::BIO_new_bio_pair(&int_bio, transport_buffer_size,
++      &ext_bio_, transport_buffer_size);
+   ::SSL_set_bio(ssl_, int_bio, int_bio);
+ }
+
+--- a/asio/include/asio/ssl/detail/stream_core.hpp
++++ b/asio/include/asio/ssl/detail/stream_core.hpp
+@@ -33,18 +33,14 @@
+
+ struct stream_core
+ {
+-  // According to the OpenSSL documentation, this is the buffer size that is
+-  // sufficient to hold the largest possible TLS record.
+-  enum { max_tls_record_size = 17 * 1024 };
+-
+   template <typename Executor>
+   stream_core(SSL_CTX* context, const Executor& ex)
+     : engine_(context),
+       pending_read_(ex),
+       pending_write_(ex),
+-      output_buffer_space_(max_tls_record_size),
++      output_buffer_space_(engine::transport_buffer_size),
+       output_buffer_(asio::buffer(output_buffer_space_)),
+-      input_buffer_space_(max_tls_record_size),
++      input_buffer_space_(engine::transport_buffer_size),
+       input_buffer_(asio::buffer(input_buffer_space_))
+   {
+     pending_read_.expires_at(neg_infin());
+@@ -56,9 +52,9 @@
+     : engine_(ssl_impl),
+       pending_read_(ex),
+       pending_write_(ex),
+-      output_buffer_space_(max_tls_record_size),
++      output_buffer_space_(engine::transport_buffer_size),
+       output_buffer_(asio::buffer(output_buffer_space_)),
+-      input_buffer_space_(max_tls_record_size),
++      input_buffer_space_(engine::transport_buffer_size),
+       input_buffer_(asio::buffer(input_buffer_space_))
+   {
+     pending_read_.expires_at(neg_infin());

@@ -5,7 +5,7 @@ set_languages("c++17")
 
 add_rules("mode.release", "mode.debug")
 
-add_requires("asio 1.32.0", "nlohmann_json 3.11.3", "spdlog 1.14.1", "sqlite3 3.49.0", "websocketpp 0.8.2")
+add_requires("nlohmann_json 3.11.3", "spdlog 1.14.1", "sqlite3 3.49.0", "crossdesk-websocketpp 0.8.2")
 add_requires("openssl3 3.3.2", {system = false})
 
 add_defines("ASIO_STANDALONE", "ASIO_HAS_STD_TYPE_TRAITS",
@@ -21,7 +21,7 @@ elseif is_os("linux") then
     set_config("cxxflags", "-fPIC")
 end
 
-add_packages("spdlog", "websocketpp", "openssl3", "sqlite3", "asio", "nlohmann_json")
+add_packages("spdlog", "crossdesk-websocketpp", "openssl3", "sqlite3", "nlohmann_json")
 
 includes("thirdparty")
 
