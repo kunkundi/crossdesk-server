@@ -11,7 +11,8 @@
 
 struct FileDescriptorUsage {
   int64_t open = -1;
-  int64_t soft_limit = -1;
+  int64_t soft_limit = -1;  // Unlimited or unsupported.
+  bool limit_query_failed = false;
 };
 
 FileDescriptorUsage ReadFileDescriptorUsage();

@@ -37,6 +37,8 @@
 using nlohmann::json;
 
 struct SignalServerConfig : websocketpp::config::asio_tls {
+  // WebSocket++ assembles larger messages across reads.
+  static constexpr size_t connection_read_buffer_size = 4096;
   struct transport_config : websocketpp::config::asio_tls::transport_config {
     static const long timeout_socket_shutdown = 1500;
     static const long timeout_socket_post_init = 10000;
@@ -119,7 +121,10 @@ class SignalServer {
   void SendProbe(ConnectionState& state);
   void ArmProbeTimer(const std::shared_ptr<ConnectionState>& state);
   bool accept_wake_pending_ = false;
+  void RefreshFileDescriptorSample();
   int64_t EstimateFileDescriptors() const;
+  bool FdSampleUnavailable(Clock::time_point now) const;
+  bool FdLimitReached() const;
   std::string DescribeConnectionResources();
   void LogConnectionDiagnostics();
   void FinishConnection(server::connection_ptr con);
@@ -169,7 +174,8 @@ class SignalServer {
   bool announcement_timer_pending_ = false;
   int announcement_interval_ms_;
   Clock::time_point fd_sampled_at_{};
-  size_t fd_connections_at_sample_ = 0;
+  int64_t fd_baseline_ = 0;  // Conservative non-connection offset for the estimate.
+  bool fd_sample_pending_ = false;
   uint64_t next_connection_id_ = 1;
   size_t pending_cleanup_ = 0;
   size_t max_connections_ = 8192;
@@ -221,7 +227,7 @@ class SignalServer {
       backpressure_connections_;
   bool backpressure_posted_ = false;
   std::unique_ptr<BoundedExecutor> application_worker_, admin_worker_,
-      maintenance_worker_;
+      maintenance_worker_, fd_sampler_;
   std::vector<std::unique_ptr<BoundedExecutor>> credential_workers_;
   std::unique_ptr<CredentialQueue> credential_queue_;  // Application worker only.
   size_t credential_worker_count_ = 2;

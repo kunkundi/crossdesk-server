@@ -267,6 +267,8 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
           std::max<size_t>(1024, credential_capacity),
           max_connections_ + credential_worker_count_ + 4, on_error);
   admin_worker_ = std::make_unique<BoundedExecutor>(32, 0, on_error);
+  // Descriptor headroom must remain observable during slow retention jobs.
+  fd_sampler_ = std::make_unique<BoundedExecutor>(1, 0, on_error);
   maintenance_worker_ = std::make_unique<BoundedExecutor>(2, 0, on_error);
   for (size_t i = 0; i < credential_worker_count_; ++i)
     credential_workers_.push_back(
@@ -285,6 +287,7 @@ SignalServer::~SignalServer() {
   for (auto& worker : credential_workers_) worker->Stop();
   if (application_worker_) application_worker_->Stop();
   if (maintenance_worker_) maintenance_worker_->Stop();
+  if (fd_sampler_) fd_sampler_->Stop();
 }
 
 // TLS contexts are immutable once published. Existing SSL streams keep the old
@@ -347,6 +350,12 @@ void SignalServer::RetryAccept() {
 void SignalServer::WakeAccept() {
   if (stopping_ || !admission_paused_ || accept_pending_ ||
       accept_wake_pending_)
+    return;
+  // Handshake completion alone cannot unblock a full connection table. Cleanup,
+  // descriptor samples and the fallback timer each get a chance to resume it.
+  if (connections_.size() + pending_cleanup_ >= max_connections_ ||
+      pending_handshakes_.size() >= max_handshakes_ ||
+      FdSampleUnavailable(Clock::now()) || FdLimitReached())
     return;
   accept_wake_pending_ = true;
   server_.get_io_service().post([this] {
@@ -428,6 +437,7 @@ void SignalServer::ScheduleLoopMonitor() {
         0, std::chrono::duration_cast<std::chrono::milliseconds>(now - due)
                .count());
     loop_delays_ms_.push_back(delay);
+    RefreshFileDescriptorSample();
     if (delay >= 5000) {
       ++diagnostics_.loop_stalls;
       heartbeat_grace_until_ =
@@ -443,11 +453,47 @@ void SignalServer::ScheduleLoopMonitor() {
   });
 }
 
+void SignalServer::RefreshFileDescriptorSample() {
+  const auto now = Clock::now();
+  if (fd_sample_pending_ || now - fd_sampled_at_ < std::chrono::seconds(1))
+    return;
+  const auto previous = fd_sampled_at_;
+  const auto accepted = diagnostics_.accepted;
+  fd_sample_pending_ = fd_sampler_->Submit([this, previous, accepted] {
+    const auto started = Clock::now();
+    const auto usage = ReadFileDescriptorUsage();
+    server_.get_io_service().post([this, previous, accepted, started, usage] {
+      fd_sample_pending_ = false;
+      // An accept resource error invalidates any sample already in flight.
+      if (previous != fd_sampled_at_) return;
+      fd_usage_ = usage;
+      fd_sampled_at_ = started;
+      // The OS may have counted any subset of the intervening accepts/closes.
+      // Charge all intervening accepts, then track live socket deltas from here.
+      fd_baseline_ = usage.open +
+          static_cast<int64_t>(diagnostics_.accepted - accepted) -
+          static_cast<int64_t>(connections_.size());
+      WakeAccept();
+    });
+  });
+}
+
 int64_t SignalServer::EstimateFileDescriptors() const {
-  return fd_usage_.open < 0
-             ? -1
-             : fd_usage_.open + static_cast<int64_t>(connections_.size()) -
-                   static_cast<int64_t>(fd_connections_at_sample_);
+  if (fd_usage_.open < 0) return -1;
+  return fd_baseline_ + static_cast<int64_t>(connections_.size());
+}
+
+bool SignalServer::FdSampleUnavailable(Clock::time_point now) const {
+  if (fd_usage_.limit_query_failed) return true;
+  return fd_usage_.soft_limit >= 0 &&
+         (EstimateFileDescriptors() < 0 || fd_sampled_at_ == Clock::time_point{} ||
+          now - fd_sampled_at_ > std::chrono::seconds(5));
+}
+
+bool SignalServer::FdLimitReached() const {
+  return fd_usage_.soft_limit >= 0 &&
+         EstimateFileDescriptors() + static_cast<int64_t>(fd_reserve_) >=
+             fd_usage_.soft_limit;
 }
 
 std::string SignalServer::DescribeConnectionResources() {
@@ -477,8 +523,7 @@ std::string SignalServer::DescribeConnectionResources() {
           std::chrono::duration_cast<std::chrono::milliseconds>(
               now - state.accepted).count());
   }
-  // Fresh diagnostic sampling does not change the admission control sample.
-  const auto fds = ReadFileDescriptorUsage();
+
   return fmt::format(
       "connections={} connection_limit={} ws_opened={} authenticated={} "
       "unopened={} unopened_limit={} handshaking={} closing={} pending_http={} "
@@ -490,12 +535,12 @@ std::string SignalServer::DescribeConnectionResources() {
       connections_.size(), max_connections_, opened, authenticated,
       connections_.size() - opened, max_handshakes_, handshaking, closing,
       pending_http, inactive, expired_handles, oldest_unopened_ms,
-      pending_cleanup_, pending_sends_.load(), fds.open,
+      pending_cleanup_, pending_sends_.load(), fd_usage_.open,
       EstimateFileDescriptors(),
       std::chrono::duration_cast<std::chrono::milliseconds>(now -
                                                             fd_sampled_at_)
           .count(),
-      fds.soft_limit, fd_reserve_, admission_paused_,
+      fd_usage_.soft_limit, fd_reserve_, admission_paused_,
       admission_paused_ ? std::chrono::duration_cast<std::chrono::milliseconds>(
                               now - admission_paused_since_)
                               .count()
@@ -594,18 +639,11 @@ bool SignalServer::HandshakeLimitReached() {
 void SignalServer::AcceptNext() {
   if (stopping_ || accept_pending_) return;
   const auto now = Clock::now();
-  if (now - fd_sampled_at_ >= std::chrono::seconds(1)) {
-    fd_usage_ = ReadFileDescriptorUsage();
-    fd_sampled_at_ = now;
-    fd_connections_at_sample_ = connections_.size();
-  }
-  const auto estimated_fds = EstimateFileDescriptors();
   const bool connection_limit =
       connections_.size() + pending_cleanup_ >= max_connections_;
   const bool unopened_limit = HandshakeLimitReached();
-  const bool fd_sample_failed = fd_usage_.soft_limit >= 0 && estimated_fds < 0;
-  const bool fd_limit = fd_usage_.soft_limit >= 0 && estimated_fds >= 0 &&
-      estimated_fds + static_cast<int64_t>(fd_reserve_) >= fd_usage_.soft_limit;
+  const bool fd_sample_failed = FdSampleUnavailable(now);
+  const bool fd_limit = FdLimitReached();
   if (connection_limit || unopened_limit || fd_sample_failed || fd_limit) {
     diagnostics_.connection_limit_checks += connection_limit;
     diagnostics_.unopened_limit_checks += unopened_limit;
@@ -1215,7 +1253,27 @@ void SignalServer::Stop() {
 void SignalServer::Run() {
   ReloadTlsContext();  // Invalid startup configuration is a process-level
                        // error.
+  namespace asio = websocketpp::lib::asio;
+  acceptor_ =
+      std::make_unique<asio::ip::tcp::acceptor>(server_.get_io_service());
+  acceptor_->open(asio::ip::tcp::v4());
+  acceptor_->set_option(asio::ip::tcp::acceptor::reuse_address(true));
+  acceptor_->bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port_));
+  // Absorb restart bursts in the kernel while keeping TLS handshakes bounded.
+  // The OS may clamp this request to its own listen queue limit.
+  acceptor_->listen(kListenBacklog);
+  signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
+      server_.get_io_service(), SIGINT, SIGTERM);
+  signals_->async_wait([this](websocketpp::lib::error_code ec, int) {
+    if (!ec) Stop();
+  });
+  // Include the newly opened listener and signal descriptors in the initial
+  // admission sample before dispatching the first asynchronous accept.
   fd_usage_ = ReadFileDescriptorUsage();
+  fd_sampled_at_ = Clock::now();
+  fd_baseline_ = fd_usage_.open;
+  if (fd_usage_.limit_query_failed)
+    throw std::runtime_error("Cannot determine file descriptor limit");
   const auto configured_max_connections = max_connections_;
   if (fd_usage_.soft_limit >= 0) {
     if (fd_usage_.open < 0 ||
@@ -1240,20 +1298,6 @@ void SignalServer::Run() {
     LOG_WARN("Configured connection capacity reduced by process nofile limit: "
              "configured={} effective={} fd_soft_limit={}",
              configured_max_connections, max_connections_, fd_usage_.soft_limit);
-  namespace asio = websocketpp::lib::asio;
-  acceptor_ =
-      std::make_unique<asio::ip::tcp::acceptor>(server_.get_io_service());
-  acceptor_->open(asio::ip::tcp::v4());
-  acceptor_->set_option(asio::ip::tcp::acceptor::reuse_address(true));
-  acceptor_->bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port_));
-  // Absorb restart bursts in the kernel while keeping TLS handshakes bounded.
-  // The OS may clamp this request to its own listen queue limit.
-  acceptor_->listen(kListenBacklog);
-  signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
-      server_.get_io_service(), SIGINT, SIGTERM);
-  signals_->async_wait([this](websocketpp::lib::error_code ec, int) {
-    if (!ec) Stop();
-  });
   AcceptNext();
   ScheduleMaintenance();
   ScheduleLoopMonitor();

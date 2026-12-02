@@ -32,17 +32,6 @@ bool ContainsText(const std::string& value, const std::string& search) {
   return value.find(search) != std::string::npos;
 }
 
-bool HasUserConnection(
-    const std::map<websocketpp::connection_hdl, std::string,
-                   std::owner_less<websocketpp::connection_hdl>>&
-        ws_hdl_user_id_list,
-    const std::string& user_id) {
-  return std::any_of(ws_hdl_user_id_list.begin(), ws_hdl_user_id_list.end(),
-                     [&user_id](const auto& pair) {
-                       return pair.second == user_id;
-                     });
-}
-
 bool TransmissionMatchesSearch(const std::string& transmission_id,
                                const std::string& host_id,
                                const std::vector<std::string>* guest_ids,
@@ -118,34 +107,27 @@ bool TransmissionManager::ReleaseTransmission(
       host_it != transmission_host_id_list_.end() ? host_it->second : "";
   auto guest_it = transmission_guest_id_list_.find(transmission_id);
   if (guest_it != transmission_guest_id_list_.end()) {
-    if (remote_control_session_callback_) {
-      for (const auto& guest_id : guest_it->second) {
-        NotifyRemoteControl(transmission_id, host_id, guest_id, false);
-      }
+    for (const auto& guest_id : guest_it->second) {
+      NotifyRemoteControl(transmission_id, host_id, guest_id, false);
+      EraseGuestRoom(guest_id, transmission_id);
     }
     transmission_guest_id_list_.erase(guest_it);
   }
-  transmission_guest_handles_.erase(transmission_id);
+  rooms_by_host_.erase({host_id, transmission_id});
   transmission_host_id_list_.erase(transmission_id);
   return true;
 }
 
 std::string TransmissionManager::IsHost(const std::string& user_id) {
   std::lock_guard<std::recursive_mutex> lock(ws_hdl_alive_checker_mutex_);
-  for (const auto& pair : transmission_host_id_list_) {
-    if (pair.second == user_id) return pair.first;
-  }
-  return "";
+  auto it = rooms_by_host_.lower_bound({user_id, {}});
+  return it != rooms_by_host_.end() && it->first == user_id ? it->second : "";
 }
 
 std::string TransmissionManager::IsGuest(const std::string& user_id) {
   std::lock_guard<std::recursive_mutex> lock(ws_hdl_alive_checker_mutex_);
-  for (const auto& pair : transmission_guest_id_list_) {
-    const auto& list = pair.second;
-    if (std::find(list.begin(), list.end(), user_id) != list.end())
-      return pair.first;
-  }
-  return "";
+  auto it = rooms_by_guest_.find(user_id);
+  return it != rooms_by_guest_.end() ? it->second.begin()->first : "";
 }
 
 bool TransmissionManager::IsHostOfTransmission(
@@ -246,6 +228,7 @@ bool TransmissionManager::BindHostToTransmission(
       IsTemporaryControllerId(transmission_id)) return false;
   if (!transmission_host_id_list_.count(transmission_id)) {
     transmission_host_id_list_[transmission_id] = host_id;
+    rooms_by_host_.emplace(host_id, transmission_id);
     LOG_INFO("Bind host [{}] to transmission [{}]", host_id, transmission_id);
     return true;
   }
@@ -273,6 +256,7 @@ bool TransmissionManager::BindGuestToTransmission(
     return false;
   }
   guests.push_back(guest_id);
+  rooms_by_guest_[guest_id].try_emplace(transmission_id);
   NotifyRemoteControl(transmission_id, host_it->second, guest_id, true);
   LOG_INFO("Bind guest [{}] to transmission [{}]", guest_id, transmission_id);
   return true;
@@ -288,12 +272,17 @@ bool TransmissionManager::BindUserToWsHandle(const std::string& user_id,
   auto existing = ws_hdl_user_id_list_.find(hdl);
   if (existing != ws_hdl_user_id_list_.end() && existing->second != user_id)
     return false;  // A socket must not orphan its previous identity.
-  if (user_id.rfind("C-", 0) == 0) {
-    // Controllers may share an ID while controlling different devices. A new
-    // passwordless login must not replace an existing connection's route.
-    user_id_ws_hdl_list_.emplace(user_id, hdl);
-  } else {
-    user_id_ws_hdl_list_[user_id] = hdl;
+  auto [route, inserted] = user_id_ws_hdl_list_.try_emplace(user_id, hdl);
+  if (!inserted && !SameConnection(route->second, hdl)) {
+    auto& alternates = alternate_handles_[user_id];
+    if (user_id.rfind("C-", 0) == 0) {
+      // A second controller does not replace the original default route.
+      alternates.insert(hdl);
+    } else {
+      alternates.erase(hdl);
+      alternates.insert(route->second);
+      route->second = hdl;
+    }
   }
   ws_hdl_user_id_list_[hdl] = user_id;
   if (!verified_device_id.empty()) ws_hdl_verified_device_ids_[hdl] = verified_device_id;
@@ -317,7 +306,7 @@ bool TransmissionManager::BindGuestToTransmission(
     return false;
   }
   // Rejoining with the room password transfers its grant, never other rooms.
-  transmission_guest_handles_[transmission_id][guest_id] = hdl;
+  rooms_by_guest_.at(guest_id).at(transmission_id) = hdl;
   return true;
 }
 
@@ -338,13 +327,20 @@ void TransmissionManager::SetSessionTimeoutCallback(
 bool TransmissionManager::ReleaseGuestFromTransmission(
     const std::string& guest_id) {
   StateLock lock(*this);
-  bool released = false;
-  for (auto map_it = transmission_guest_id_list_.begin();
-       map_it != transmission_guest_id_list_.end();) {
-    const auto transmission_id = (map_it++)->first;
-    released = ReleaseGuestFromTransmission(guest_id, transmission_id) || released;
-  }
-  return released;
+  return ReleaseGuestRooms(guest_id, {});
+}
+
+bool TransmissionManager::ReleaseGuestRooms(const std::string& guest_id,
+                                            websocketpp::connection_hdl only_handle) {
+  auto it = rooms_by_guest_.find(guest_id);
+  if (it == rooms_by_guest_.end()) return false;
+  // Each removal also erases its reverse entry.
+  const bool all = !HasConnectionOwner(only_handle);
+  std::vector<std::string> rooms;
+  for (const auto& [room, handle] : it->second)
+    if (all || SameConnection(handle, only_handle)) rooms.push_back(room);
+  for (const auto& room : rooms) ReleaseGuestFromTransmission(guest_id, room);
+  return !rooms.empty();
 }
 
 bool TransmissionManager::ReleaseGuestFromTransmission(
@@ -364,17 +360,18 @@ bool TransmissionManager::ReleaseGuestFromTransmission(
   const auto host_id = GetHostIdOfTransmission(transmission_id);
   NotifyRemoteControl(transmission_id, host_id, guest_id, false);
   guests.erase(remove_begin, guests.end());
-  auto handles_it = transmission_guest_handles_.find(transmission_id);
-  if (handles_it != transmission_guest_handles_.end()) {
-    handles_it->second.erase(guest_id);
-    if (handles_it->second.empty()) {
-      transmission_guest_handles_.erase(handles_it);
-    }
-  }
+  EraseGuestRoom(guest_id, transmission_id);
   if (guests.empty()) {
     transmission_guest_id_list_.erase(guest_it);
   }
   return true;
+}
+
+void TransmissionManager::EraseGuestRoom(const std::string& guest_id,
+                                         const std::string& transmission_id) {
+  auto guest = rooms_by_guest_.find(guest_id);
+  guest->second.erase(transmission_id);
+  if (guest->second.empty()) rooms_by_guest_.erase(guest);
 }
 
 bool TransmissionManager::DisconnectTransmission(
@@ -391,7 +388,7 @@ size_t TransmissionManager::PruneDisconnectedTransmissions() {
 
   std::vector<std::string> disconnected_transmissions;
   for (const auto& host_pair : transmission_host_id_list_) {
-    if (!HasUserConnection(ws_hdl_user_id_list_, host_pair.second)) {
+    if (!user_id_ws_hdl_list_.count(host_pair.second)) {
       disconnected_transmissions.push_back(host_pair.first);
     }
   }
@@ -406,20 +403,13 @@ size_t TransmissionManager::PruneDisconnectedTransmissions() {
   }
 
   std::vector<std::pair<std::string, std::string>> disconnected_guests;
-  for (const auto& room : transmission_guest_id_list_) {
-    const auto handles_it = transmission_guest_handles_.find(room.first);
-    for (const auto& guest_id : room.second) {
-      bool connected = HasUserConnection(ws_hdl_user_id_list_, guest_id);
-      if (handles_it != transmission_guest_handles_.end()) {
-        const auto guest_it = handles_it->second.find(guest_id);
-        if (guest_it != handles_it->second.end()) {
-          connected = !guest_it->second.expired() &&
-                      GetUserId(guest_it->second) == guest_id;
-        }
-      }
-      if (!connected) {
-        disconnected_guests.emplace_back(guest_id, room.first);
-      }
+  for (const auto& [room, guests] : transmission_guest_id_list_) {
+    for (const auto& guest_id : guests) {
+      const auto& handle = rooms_by_guest_.at(guest_id).at(room);
+      const bool connected = HasConnectionOwner(handle)
+          ? !handle.expired() && GetUserId(handle) == guest_id
+          : user_id_ws_hdl_list_.count(guest_id) != 0;
+      if (!connected) disconnected_guests.emplace_back(guest_id, room);
     }
   }
   for (const auto& guest : disconnected_guests) {
@@ -439,20 +429,8 @@ std::string TransmissionManager::ReleaseUserSession(
     return "";
   }
 
-  std::vector<std::string> joined_transmissions;
-  for (const auto& room : transmission_guest_handles_) {
-    const auto guest_it = room.second.find(user_id);
-    if (guest_it != room.second.end() && SameConnection(guest_it->second, hdl)) {
-      joined_transmissions.push_back(room.first);
-    }
-  }
-  for (const auto& transmission_id : joined_transmissions) {
-    ReleaseGuestFromTransmission(user_id, transmission_id);
-  }
-
-  if (HasUserConnection(ws_hdl_user_id_list_, user_id)) {
-    return "";
-  }
+  ReleaseGuestRooms(user_id, hdl);
+  if (user_id_ws_hdl_list_.count(user_id)) return "";
 
   if (ReleaseGuestFromTransmission(user_id)) {
     LOG_INFO("Guest [{}] disconnected, releasing it from transmission", user_id);
@@ -482,20 +460,19 @@ std::string TransmissionManager::ReleaseUserFromWsHandle(
   std::string user_id = hdl_it->second;
   ws_hdl_user_id_list_.erase(hdl_it);
 
-  auto user_it = user_id_ws_hdl_list_.find(user_id);
-  if (user_it != user_id_ws_hdl_list_.end() &&
-      SameConnection(user_it->second, hdl)) {
-    bool reassigned = false;
-    for (const auto& pair : ws_hdl_user_id_list_) {
-      if (pair.second == user_id) {
-        user_it->second = pair.first;
-        reassigned = true;
-        break;
-      }
+  auto route = user_id_ws_hdl_list_.find(user_id);
+  auto alternates = alternate_handles_.find(user_id);
+  if (alternates == alternate_handles_.end()) {
+    user_id_ws_hdl_list_.erase(route);
+  } else {
+    auto& handles = alternates->second;
+    if (SameConnection(route->second, hdl)) {
+      route->second = *handles.begin();
+      handles.erase(handles.begin());
+    } else {
+      handles.erase(hdl);
     }
-    if (!reassigned) {
-      user_id_ws_hdl_list_.erase(user_it);
-    }
+    if (handles.empty()) alternate_handles_.erase(alternates);
   }
   return user_id;
 }
@@ -546,16 +523,12 @@ websocketpp::connection_hdl TransmissionManager::GetWsHandle(
     return GetWsHandle(user_id);
   }
 
-  const auto handles_it = transmission_guest_handles_.find(transmission_id);
-  if (handles_it == transmission_guest_handles_.end()) {
+  auto guest = rooms_by_guest_.find(user_id);
+  if (guest == rooms_by_guest_.end()) return {};
+  auto room = guest->second.find(transmission_id);
+  if (room == guest->second.end() || GetUserId(room->second) != user_id)
     return {};
-  }
-  const auto guest_it = handles_it->second.find(user_id);
-  if (guest_it == handles_it->second.end() ||
-      GetUserId(guest_it->second) != user_id) {
-    return {};
-  }
-  return guest_it->second;
+  return room->second;
 }
 
 bool TransmissionManager::IsConnectionInTransmission(

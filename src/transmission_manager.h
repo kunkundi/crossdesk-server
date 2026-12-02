@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -107,14 +108,22 @@ class TransmissionManager {
                            const std::string& host_id,
                            const std::string& guest_id, bool started);
   void AliveChecker();
+  bool ReleaseGuestRooms(const std::string& guest_id, websocketpp::connection_hdl only_handle);
+  void EraseGuestRoom(const std::string& guest_id, const std::string& transmission_id);
 
  private:
   std::map<std::string, std::string> transmission_host_id_list_;
   std::map<std::string, std::vector<std::string>> transmission_guest_id_list_;
-  // Only a password-authorized join grants a guest connection access to a room.
+  // Reverse membership also covers restored rooms before a transport is bound.
+  std::set<std::pair<std::string, std::string>> rooms_by_host_;
+  // An empty handle records membership without granting a transport access.
   std::map<std::string, std::map<std::string, websocketpp::connection_hdl>>
-      transmission_guest_handles_;
+      rooms_by_guest_;
   std::map<std::string, websocketpp::connection_hdl> user_id_ws_hdl_list_;
+  // Only users with duplicate connections need an alternate route.
+  std::map<std::string, std::set<websocketpp::connection_hdl,
+                                 std::owner_less<websocketpp::connection_hdl>>>
+      alternate_handles_;
   std::map<websocketpp::connection_hdl, std::string,
            std::owner_less<websocketpp::connection_hdl>>
       ws_hdl_user_id_list_;
