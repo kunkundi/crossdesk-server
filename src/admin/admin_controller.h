@@ -65,6 +65,10 @@ class AdminController {
   void SetResourceSampler(std::function<nlohmann::json()> sample) {
     sample_resources_ = std::move(sample);
   }
+  void SetAdmissionSettings(nlohmann::json limits, bool has_environment_limit) {
+    admission_limits_ = std::move(limits);
+    has_environment_limit_ = has_environment_limit;
+  }
   void SetConnectionLimitHandler(std::function<void(int)> apply) {
     apply_connection_limit_ = std::move(apply);
   }
@@ -93,6 +97,8 @@ class AdminController {
   nlohmann::json BuildResources(const AdminConnectionCapacity& capacity) const;
   nlohmann::json BuildAdminStats(const AdminHttpRequest& request) const;
   std::function<nlohmann::json()> sample_resources_;
+  nlohmann::json admission_limits_;
+  bool has_environment_limit_ = false;
   std::function<void(int)> apply_connection_limit_;
   AdminHttpResponse JsonResponse(int status, const nlohmann::json& body) const;
   AdminHttpResponse HtmlResponse(int status, const std::string& body) const;

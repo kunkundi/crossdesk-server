@@ -259,7 +259,8 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   admin_controller_->SetConnectionLimitHandler([this](int limit) {
     server_.get_io_service().post([this, limit] { ApplyConnectionLimit(limit); });
   });
-  environment_limit_ = EnvMillis("CROSSDESK_MAX_CONNECTIONS", 8192, 1, 65536);
+  const auto env_limit = EnvMillis("CROSSDESK_MAX_CONNECTIONS", 0, 1, 65536);
+  environment_limit_ = env_limit > 0 ? env_limit : 8192;
   const auto saved_limit = device_db_manager_->ReadConnectionLimit();
   if (!saved_limit) throw std::runtime_error("Cannot read connection limit");
   override_limit_ = *saved_limit;
@@ -269,6 +270,12 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY", 16, 1, 4096);
   source_handshakes_per_minute_ =
       EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_PER_MINUTE", 120, 20, 60000);
+  admin_read_controller_->SetAdmissionSettings(
+      {{"max_handshakes", max_handshakes_},
+       {"source_handshake_concurrency", max_source_handshakes_},
+       {"source_handshakes_per_minute", source_handshakes_per_minute_},
+       {"auth_queue_capacity", credential_capacity}},
+      env_limit > 0);
   auto on_error = [this](std::exception_ptr error) { WorkerFailed(error); };
   application_worker_ =
       std::make_unique<BoundedExecutor>(

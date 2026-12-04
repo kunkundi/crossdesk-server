@@ -26,6 +26,7 @@
           <a href="/admin/data" data-page-link="data" data-i18n="Data management">Data management</a>
           <a href="/admin/risk" data-page-link="risk" data-i18n="Risk controls">Risk controls</a>
           <a href="/admin/announcements" data-page-link="announcements" data-i18n="Announcements">Announcements</a>
+          <a href="/admin/settings" data-page-link="settings" data-i18n="Settings">Settings</a>
           <a href="/admin/about" data-page-link="about" data-i18n="About">About</a>
         </nav>
         <div class="header-actions">
@@ -42,7 +43,7 @@
         <span class="loading-spinner" aria-hidden="true"></span>
         <span data-i18n="Loading console…">Loading console…</span>
       </section>
-      <section id="login-view" class="login hidden" aria-labelledby="login-title">
+      <template id="login-template">
         <form id="login-form" class="panel login-card">
           <div>
             <h1 id="login-title" data-i18n="Admin Login">Admin Login</h1>
@@ -55,7 +56,8 @@
           <div id="login-error" class="error" role="alert"></div>
           <button id="login-submit" class="primary" type="submit" data-i18n="Login">Login</button>
         </form>
-      </section>
+      </template>
+      <section id="login-view" class="login hidden" aria-labelledby="login-title"></section>
       <section id="dashboard-view" class="hidden">
         <section class="hidden" data-page="announcements" aria-labelledby="announcements-title">
           <div class="page-heading">
@@ -98,7 +100,7 @@
             </div>
             <div class="refresh-controls">
               <div class="refresh-meta">
-                <span id="refresh-status" class="refresh-status" role="status" data-i18n="Auto-refresh · 5s">Auto-refresh · 5s</span>
+                <span id="refresh-status" class="refresh-status manual" role="status">Manual refresh</span>
                 <span class="last-refresh">
                   <span data-i18n="Last refresh:">Last refresh:</span>
                   <time id="last-refresh">—</time>
@@ -276,21 +278,32 @@
                     <circle cx="10.5" cy="10.5" r="6.5"/>
                     <path d="m16 16 4 4"/>
                   </svg>
-                  <span class="sr-only" data-i18n="Search session or user">Search session or user</span>
-                  <input id="session-search" type="search" placeholder="Search session or user" data-i18n-placeholder="Search session or user" autocomplete="off">
+                  <span class="sr-only" data-i18n="Search session or device ID">Search session or device ID</span>
+                  <input id="session-search" type="search" placeholder="Search session or device ID" data-i18n-placeholder="Search session or device ID" autocomplete="off">
                 </label>
               </div>
               <div class="table-wrap list-scroll" tabindex="0" role="region" aria-labelledby="sessions-title">
-                <table class="sessions-table" aria-labelledby="sessions-title">
-                  <thead>
-                    <tr>
-                      <th scope="col" data-i18n="Host">Host</th>
-                      <th scope="col" data-i18n="Controllers">Controllers</th>
-                      <th scope="col" data-i18n="Action">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="sessions"></tbody>
-                </table>
+                <ul id="sessions" class="session-list" role="list" aria-labelledby="sessions-title"></ul>
+                <template id="session-template">
+                  <li class="session-row">
+                    <div class="session-topline">
+                      <span class="session-state"></span>
+                      <button type="button" class="danger" data-i18n="Disconnect session">Disconnect session</button>
+                    </div>
+                    <div class="session-path">
+                      <div>
+                        <span class="session-role session-controller-label"></span>
+                        <ul class="session-controllers" role="list"></ul>
+                      </div>
+                      <span class="session-direction" aria-hidden="true">→</span>
+                      <div>
+                        <span class="session-role" data-i18n="Controlled device">Controlled device</span>
+                        <strong class="device-id session-host"></strong>
+                      </div>
+                    </div>
+                    <small class="session-reference"></small>
+                  </li>
+                </template>
               </div>
               <div class="pager">
                 <span id="session-page-info" class="page-info">0-0 of 0</span>
@@ -313,7 +326,7 @@
             <h1 id="resources-title" data-i18n="Server resources">Server resources</h1>
             <div class="refresh-controls">
               <div class="refresh-meta">
-                <span id="resource-refresh-status" class="refresh-status" role="status" data-i18n="Auto-refresh · 5s">Auto-refresh · 5s</span>
+                <span id="resource-refresh-status" class="refresh-status manual" role="status">Manual refresh</span>
                 <span class="last-refresh"><span data-i18n="Last refresh:">Last refresh:</span> <time id="resource-sampled">—</time></span>
               </div>
               <button id="resource-refresh" type="button" data-i18n="Refresh">Refresh</button>
@@ -347,17 +360,6 @@
               </dl>
             </section>
           </div>
-          <section id="capacity-settings" class="panel resource-panel" aria-labelledby="capacity-title" hidden>
-            <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
-            <p id="capacity-current"></p>
-            <form id="capacity-form">
-              <label for="capacity-input" data-i18n="New connection limit">New connection limit</label>
-              <input id="capacity-input" type="number" min="1" step="1" required>
-              <button type="submit" class="primary" data-i18n="Apply limit">Apply limit</button>
-              <button type="button" id="capacity-default" data-i18n="Use environment default">Use environment default</button>
-            </form>
-            <p id="capacity-status" role="status"></p>
-          </section>
         </section>
         <section id="risk-page" class="hidden" data-page="risk" aria-labelledby="risk-title">
           <div class="page-heading">
@@ -437,7 +439,9 @@
                 <div class="data-fields">
                   <label>
                     <span data-i18n="Admin password">Admin password</span>
-                    <input id="data-admin-password" type="password" autocomplete="off">
+                    <template id="data-password-template">
+                      <input id="data-admin-password" type="password" autocomplete="off">
+                    </template>
                   </label>
                   <label class="data-verification">
                     <input id="data-verified" type="checkbox">
@@ -462,6 +466,59 @@
                 </div>
               </div>
             </div>
+          </section>
+        </section>
+        <section class="settings-page hidden" data-page="settings" aria-labelledby="settings-title">
+          <div class="page-heading">
+            <h1 id="settings-title" data-i18n="Settings">Settings</h1>
+          </div>
+          <section class="panel settings-panel" aria-labelledby="refresh-preferences-title">
+            <h2 id="refresh-preferences-title" data-i18n="Refresh preferences">Refresh preferences</h2>
+            <p class="section-description" data-i18n="Refresh preferences apply to Overview and Server resources in this browser.">Refresh preferences apply to Overview and Server resources in this browser.</p>
+            <label class="refresh-setting">
+              <span data-i18n="Auto-refresh">Auto-refresh</span>
+              <input type="checkbox" id="settings-auto-refresh">
+            </label>
+            <label class="refresh-setting">
+              <span data-i18n="Refresh interval">Refresh interval</span>
+              <select id="settings-refresh-interval" disabled>
+                <option value="5" data-i18n="{seconds}s" data-i18n-values='{"seconds":5}'>5s</option>
+                <option value="10" data-i18n="{seconds}s" data-i18n-values='{"seconds":10}'>10s</option>
+                <option value="15" data-i18n="{seconds}s" data-i18n-values='{"seconds":15}'>15s</option>
+                <option value="30" data-i18n="{seconds}s" data-i18n-values='{"seconds":30}'>30s</option>
+                <option value="60" data-i18n="{seconds}s" data-i18n-values='{"seconds":60}'>60s</option>
+              </select>
+            </label>
+            <p id="settings-status" role="status"></p>
+          </section>
+          <section id="capacity-settings" class="panel settings-panel" aria-labelledby="capacity-title" hidden>
+            <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
+            <p class="section-description" data-i18n="Changes take effect immediately on this signaling server.">Changes take effect immediately on this signaling server.</p>
+            <dl class="settings-values">
+              <div><dt data-i18n="Effective connection limit">Effective connection limit</dt><dd id="capacity-effective">—</dd></div>
+              <div><dt data-i18n="Configuration source">Configuration source</dt><dd id="capacity-source">—</dd></div>
+            </dl>
+            <p id="capacity-current"></p>
+            <p id="capacity-fd-limit" class="section-description hidden" data-i18n="The process file descriptor budget limits the effective value.">The process file descriptor budget limits the effective value.</p>
+            <form id="capacity-form">
+              <label class="capacity-field" for="capacity-input">
+                <span data-i18n="New connection limit">New connection limit</span>
+                <input id="capacity-input" type="number" min="1" step="1" required>
+              </label>
+              <button type="submit" class="primary" data-i18n="Apply limit">Apply limit</button>
+              <button type="button" id="capacity-default" data-i18n="Use startup default">Use startup default</button>
+            </form>
+            <p id="capacity-status" role="status"></p>
+          </section>
+          <section id="admission-settings" class="panel settings-panel" aria-labelledby="admission-title" hidden>
+            <h2 id="admission-title" data-i18n="Advanced admission limits (read-only)">Advanced admission limits (read-only)</h2>
+            <dl class="settings-values">
+              <div><dt data-i18n="Concurrent handshakes">Concurrent handshakes</dt><dd data-admission-limit="max_handshakes">—</dd></div>
+              <div><dt data-i18n="Concurrent handshakes per source IP">Concurrent handshakes per source IP</dt><dd data-admission-limit="source_handshake_concurrency">—</dd></div>
+              <div><dt data-i18n="Handshakes per minute per source IP">Handshakes per minute per source IP</dt><dd data-admission-limit="source_handshakes_per_minute">—</dd></div>
+              <div><dt data-i18n="Authentication queue capacity (including active jobs)">Authentication queue capacity (including active jobs)</dt><dd data-admission-limit="auth_queue_capacity">—</dd></div>
+            </dl>
+            <p class="section-description" data-i18n="Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.">Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.</p>
           </section>
         </section>
         <section id="about-page" class="hidden" data-page="about" aria-labelledby="about-title">

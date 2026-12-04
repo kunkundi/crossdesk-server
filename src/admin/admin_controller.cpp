@@ -44,11 +44,20 @@ std::string ResourceQuery(const std::string& resource) {
   return query_pos == std::string::npos ? "" : resource.substr(query_pos + 1);
 }
 
+void AddCapacityFields(nlohmann::json& result, const AdminConnectionCapacity& capacity) {
+  result["connections"] = capacity.connections;
+  result["connection_limit"] = capacity.effective;
+  result["configured_limit"] = capacity.configured;
+  result["limit_ceiling"] = capacity.ceiling;
+  result["environment_limit"] = capacity.environment;
+  result["limit_overridden"] = capacity.overridden;
+}
+
 bool IsAdminPagePath(std::string path) {
   if (!path.empty() && path.back() == '/') path.pop_back();
   return path == "/admin" || path == "/admin/overview" ||
          path == "/admin/resources" || path == "/admin/data" ||
-         path == "/admin/about" ||
+         path == "/admin/settings" || path == "/admin/about" ||
          path == "/admin/announcements" || path == "/admin/risk";
 }
 
@@ -423,6 +432,14 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
 }
 
 AdminHttpResponse AdminController::HandleCapacity(const AdminHttpRequest& request) {
+  if (request.method == "GET") {
+    json settings;
+    AddCapacityFields(settings, request.capacity);
+    const char* startup_source = has_environment_limit_ ? "environment" : "builtin";
+    settings["limit_source"] = request.capacity.overridden ? "override" : startup_source;
+    settings["admission_limits"] = admission_limits_;
+    return JsonResponse(200, settings);
+  }
   if (request.method != "POST") return ErrorResponse(405, "method_not_allowed");
   const auto token = AdminAuth::ExtractCookie(request.cookie, kSessionCookieName);
   if (!auth_->ValidateCsrf(token, request.csrf_token)) return ErrorResponse(403, "invalid_csrf");
@@ -936,12 +953,7 @@ bool AdminController::IsAuthorized(const AdminHttpRequest& request) {
 nlohmann::json AdminController::BuildResources(
     const AdminConnectionCapacity& capacity) const {
   auto resources = sample_resources_();
-  resources["connections"] = capacity.connections;
-  resources["connection_limit"] = capacity.effective;
-  resources["configured_limit"] = capacity.configured;
-  resources["limit_ceiling"] = capacity.ceiling;
-  resources["environment_limit"] = capacity.environment;
-  resources["limit_overridden"] = capacity.overridden;
+  AddCapacityFields(resources, capacity);
   if (capacity.open_fds >= 0) resources["fd_open"] = capacity.open_fds;
   if (capacity.fd_limit >= 0) resources["fd_limit"] = capacity.fd_limit;
   return resources;

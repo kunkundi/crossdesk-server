@@ -11,11 +11,27 @@
       "Signaling capacity": "信令容量",
       "Connections / limit": "当前连接 / 生效上限",
       "Open descriptors / limit": "打开的文件描述符 / 上限",
+      "Refresh preferences": "刷新偏好",
+      "Changes take effect immediately on this signaling server.": "修改会立即在当前信令服务器上生效。",
+      "Unable to load the connection limit. Reload this page to retry.": "未能读取连接上限，请重新加载此页后重试。",
       "Change connection limit": "调整连接上限",
       "New connection limit": "新连接上限",
       "Apply limit": "立即应用",
-      "Use environment default": "恢复环境变量默认值",
-      "Configured {configured} · Environment {environment} · Maximum {ceiling}": "配置值 {configured} · 环境变量默认值 {environment} · 允许的最大值 {ceiling}",
+      "Use startup default": "恢复启动默认值",
+      "Effective connection limit": "实际生效上限",
+      "Configuration source": "配置来源",
+      "Admin override": "后台覆盖（已保存）",
+      "Environment variable": "环境变量",
+      "Built-in default": "内置默认值",
+      "The process file descriptor budget limits the effective value.": "进程的文件描述符预算限制了实际生效上限。",
+      "Advanced admission limits (read-only)": "高级接入参数（只读）",
+      "Concurrent handshakes": "全局并发握手上限",
+      "Concurrent handshakes per source IP": "单个来源 IP 的并发握手上限",
+      "Handshakes per minute per source IP": "单个来源 IP 每分钟的握手上限",
+      "Authentication queue capacity (including active jobs)": "认证队列容量（含执行中的任务）",
+      "Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.": "单个来源 IP 在一分钟窗口内握手失败至少 20 次且失败率超过 80% 时，才启用上述单 IP 限额。",
+      "Limit saved. Reload the page to verify the effective value.": "连接上限已保存，请重新加载此页以确认实际生效值。",
+      "Configured {configured} · Startup default {environment} · Maximum {ceiling}": "配置值 {configured} · 启动默认值 {environment} · 允许的最大值 {ceiling}",
       "Connection limit saved.": "连接上限已生效。",
       "Unable to save the limit. Refresh and retry.": "未能保存连接上限，请刷新后重试。",
       "Enter a whole number from 1 to {ceiling}.": "请输入 1 至 {ceiling} 的整数。",
@@ -113,18 +129,22 @@
       'Control activity': '控制活动',
       'Controlled activity': '被控活动',
       'Host / session': '被控端 / 会话',
-      'Host': '被控端',
-      'Session {id}': '会话 {id}',
       '{count} participants': '{count} 位参与者',
       '{count} controllers': '{count} 个控制端',
-      'Controllers': '控制方',
       'SERVER CONSOLE': '服务端控制台',
       'Loading console…': '正在加载管理控制台…',
       'Sign in with your server administrator account.': '使用服务端管理员账户登录。',
       'Signing in…': '正在登录…',
       'A live view of your clients and remote connections.': '实时掌握客户端在线状态与远程连接情况。',
-      'Auto-refresh · 5s': '每 5 秒自动刷新',
-      'Refresh failed': '刷新失败，等待重试',
+      'Settings': '设置',
+      'Refresh preferences apply to Overview and Server resources in this browser.': '设置保存在当前浏览器，同时用于运行概览和服务器资源页。',
+      'Auto-refresh': '自动刷新',
+      'Refresh interval': '刷新间隔',
+      'Manual refresh': '手动刷新',
+      'Auto-refresh every {seconds}s': '每 {seconds} 秒自动刷新',
+      'Refresh preferences saved.': '刷新设置已保存。',
+      'Unable to save refresh preferences in this browser.': '当前浏览器无法保存刷新设置。',
+      'Refresh failed': '刷新失败',
       'PC clients online': '当前在线的电脑客户端',
       'Mobile clients online': '当前在线的 iOS 和安卓客户端',
       'Browser clients online': '当前在线的浏览器客户端',
@@ -138,7 +158,7 @@
       'No active sessions': '暂无活动会话',
       'Remote sessions will appear here when a connection starts.': '建立远程连接后，会话将显示在这里。',
       'No matching sessions': '没有匹配的会话',
-      'Try another session or user ID.': '请尝试其他会话或用户 ID。',
+      'Try another session or device ID.': '请尝试其他会话或设备 ID。',
       'Language': '语言',
       'Logout': '退出登录',
       'Admin Login': '管理员登录',
@@ -203,7 +223,7 @@
       'Detail': '详情',
       'Previous': '上一页',
       'Next': '下一页',
-      'Search session or user': '搜索会话或用户',
+      'Search session or device ID': '搜索会话或设备 ID',
       'Transmission': '会话',
       'Participants': '参与者',
       'Action': '操作',
@@ -221,7 +241,16 @@
       'Active session': '活动会话',
       'Controlling': '正在控制',
       'Controlled by': '控制方',
-      'Disconnect': '断开',
+      'Disconnect session': '断开会话',
+      'Disconnect session {id}': '断开会话 {id}',
+      'Controlled device': '被控设备',
+      'Controller': '控制端',
+      'Connected': '已连接',
+      'Recovering': '恢复中',
+      '{count} of {total} recovering': '{total} 个控制端中有 {count} 个恢复中',
+      'No controllers connected': '暂无控制端连接',
+      'Session ID: {id}': '会话 ID：{id}',
+      'Route unreported': '线路未上报',
       'Invalid username or password': '用户名或密码错误',
       'Too many login attempts. Try again in {seconds} seconds.': '登录尝试过多，请在 {seconds} 秒后重试。',
       'Connection error': '连接失败，请重试',
@@ -234,7 +263,7 @@
       'controlled by {count}': '有 {count} 个控制方',
       'host {id}': '被控端 {id}',
       '{start}-{end} of {total}': '第 {start}-{end} 条，共 {total} 条',
-      'Disconnect session {id} for host {host}? Devices stay online.': '确定断开被控端 {host} 的会话 {id}？设备将保持在线。',
+      'Disconnect all controllers from {host} (session {id})? Devices will stay online.': '确定断开所有控制端与被控设备 {host} 的连接（会话 {id}）？设备将保持在线。',
       '{days}d {hours}h': '{days}天 {hours}小时',
       '{hours}h {minutes}m': '{hours}小时 {minutes}分',
       '{minutes}m {seconds}s': '{minutes}分 {seconds}秒',
@@ -256,19 +285,23 @@
       return text.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
     }
 
-    function translatePage() {
-      document.documentElement.lang = locale();
-      updateDocumentTitle();
-      document.getElementById('language').value = language;
+    function translateElements(root) {
       for (const attribute of ['text', 'placeholder', 'title', 'aria-label']) {
         const dataAttribute = attribute === 'text' ? 'data-i18n' : `data-i18n-${attribute}`;
-        document.querySelectorAll(`[${dataAttribute}]`).forEach(element => {
+        root.querySelectorAll(`[${dataAttribute}]`).forEach(element => {
           const values = attribute === 'text' ? JSON.parse(element.dataset.i18nValues || '{}') : {};
           const value = t(element.getAttribute(dataAttribute), values);
           if (attribute === 'text') element.textContent = value;
           else element.setAttribute(attribute, value);
         });
       }
+    }
+
+    function translatePage() {
+      document.documentElement.lang = locale();
+      updateDocumentTitle();
+      document.getElementById('language').value = language;
+      translateElements(document);
     }
 
     function setMessage(id, key, values = {}) {
@@ -279,9 +312,7 @@
       if ((id === 'refresh-error' || id === 'resource-error') && ['', 'Connection error', 'Failed to refresh lists'].includes(key)) {
         const status = document.getElementById(id === 'resource-error' ? 'resource-refresh-status' : 'refresh-status');
         status.classList.toggle('failed', Boolean(key));
-        status.dataset.i18n = key ? 'Refresh failed' : 'Auto-refresh · 5s';
-        const statusText = t(status.dataset.i18n);
-        if (status.textContent !== statusText) status.textContent = statusText;
+        renderRefreshStatus(status);
       }
     }
 
@@ -289,6 +320,8 @@
       language = value === 'zh' ? 'zh' : 'en';
       try { localStorage.setItem(languageStorageKey, language); } catch (_) {}
       translatePage();
+      revealActiveNavLink();
+      updateRefreshControls();
       renderResources(currentResources);
       updateRefreshTime();
       applyDeviceKindCounts();
@@ -312,9 +345,21 @@
     const dashboardView = document.getElementById('dashboard-view');
     const logoutButton = document.getElementById('logout');
     const dashboardNav = document.getElementById('dashboard-nav');
+
+    function revealActiveNavLink() {
+      if (dashboardNav.scrollWidth <= dashboardNav.clientWidth) return;
+      const active = dashboardNav.querySelector('[aria-current="page"]');
+      if (!active) return;
+      const nav = dashboardNav.getBoundingClientRect();
+      const link = active.getBoundingClientRect();
+      if (link.left < nav.left) dashboardNav.scrollLeft += link.left - nav.left;
+      else if (link.right > nav.right) dashboardNav.scrollLeft += link.right - nav.right;
+    }
+    new ResizeObserver(revealActiveNavLink).observe(dashboardNav);
+
     const pagePath = window.location.pathname.replace(/\/$/, '');
     const pageLabels = {overview: 'Overview', resources: 'Server resources', data: 'Data management',
-      risk: 'Risk controls', announcements: 'Announcements', about: 'About'};
+      risk: 'Risk controls', announcements: 'Announcements', settings: 'Settings', about: 'About'};
     const currentPage = Array.from(dashboardNav.querySelectorAll('[data-page-link]'))
       .find(link => link.pathname === pagePath)?.dataset.pageLink || 'overview';
 
@@ -352,9 +397,88 @@
     let listRefreshSerial = 0;
     let listRefreshInFlight = false;
     let listRefreshPending = false;
+    const refreshPage = {overview: refreshLists, resources: refreshResources}[currentPage];
+    const refreshStorageKey = 'crossdesk-admin-refresh';
+    const autoRefreshInput = document.getElementById('settings-auto-refresh');
+    const refreshIntervalSelect = document.getElementById('settings-refresh-interval');
+    let refreshSettings = readRefreshSettings();
+
+    function readRefreshSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(refreshStorageKey));
+        if (typeof saved?.enabled === 'boolean' &&
+            Array.from(refreshIntervalSelect.options).some(option => Number(option.value) === saved.seconds)) {
+          return saved;
+        }
+      } catch (_) {}
+      return {enabled: false, seconds: 5};
+    }
+
+    function renderRefreshStatus(status) {
+      const {enabled, seconds} = refreshSettings;
+      status.classList.toggle('manual', !enabled);
+      const mode = enabled ? 'Auto-refresh every {seconds}s' : 'Manual refresh';
+      const text = t(status.classList.contains('failed') ? 'Refresh failed' : mode, {seconds});
+      if (status.textContent !== text) status.textContent = text;
+    }
+
+    function updateRefreshControls() {
+      autoRefreshInput.checked = refreshSettings.enabled;
+      refreshIntervalSelect.disabled = !refreshSettings.enabled;
+      refreshIntervalSelect.value = String(refreshSettings.seconds);
+      document.querySelectorAll('.refresh-status').forEach(renderRefreshStatus);
+      document.getElementById('duration-note').classList.toggle('hidden', currentPage !== 'overview' || !refreshSettings.enabled);
+    }
+
+    function stopRefreshTimers() {
+      clearInterval(listTimer);
+      clearInterval(durationTimer);
+      listTimer = null;
+      durationTimer = null;
+    }
+
+    function schedulePageRefresh() {
+      if (!refreshPage) return;
+      stopRefreshTimers();
+      if (!refreshSettings.enabled || document.hidden || dashboardView.classList.contains('hidden')) return;
+      listTimer = setInterval(() => {
+        if (!listRefreshInFlight) refreshPage();
+      }, refreshSettings.seconds * 1000);
+      if (currentPage === 'overview') durationTimer = setInterval(updateLiveDurations, 1000);
+    }
+
+    function syncRefreshSettings() {
+      refreshSettings = readRefreshSettings();
+      updateRefreshControls();
+      schedulePageRefresh();
+      if (currentPage === 'overview') updateLiveDurations();
+    }
+
+    function saveRefreshSettings() {
+      try {
+        localStorage.setItem(refreshStorageKey, JSON.stringify({
+          enabled: autoRefreshInput.checked, seconds: Number(refreshIntervalSelect.value)
+        }));
+        setMessage('settings-status', 'Refresh preferences saved.');
+      } catch (_) {
+        setMessage('settings-status', 'Unable to save refresh preferences in this browser.');
+      }
+      syncRefreshSettings();
+    }
+
+    autoRefreshInput.addEventListener('change', saveRefreshSettings);
+    refreshIntervalSelect.addEventListener('change', saveRefreshSettings);
+    window.addEventListener('storage', event => {
+      if (event.key === refreshStorageKey || event.key === null) syncRefreshSettings();
+    });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) syncRefreshSettings();
+    });
+
     function showDashboard() {
       document.getElementById('auth-loading').classList.add('hidden');
       loginView.classList.add('hidden');
+      loginView.replaceChildren();
       dashboardView.classList.remove('hidden');
       logoutButton.classList.remove('hidden');
       dashboardNav.classList.remove('hidden');
@@ -365,21 +489,15 @@
         if (link.dataset.pageLink === currentPage) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       });
-      document.getElementById('duration-note').classList.toggle('hidden', currentPage !== 'overview');
+      updateRefreshControls();
       document.getElementById('about-server-version').textContent = document.getElementById('server-version').textContent;
       setMessage('dashboard-error', '');
       updateDocumentTitle();
       if (currentPage === 'announcements') loadAnnouncements();
       if (currentPage === 'risk') { loadRisk(); if (!listTimer) listTimer = setInterval(loadRisk, 5000); }
-      if (currentPage === 'resources') {
-        if (!currentResources) refreshResources();
-        if (!listTimer) listTimer = setInterval(() => { if (!document.hidden) refreshResources(); }, 5000);
-      }
-      if (currentPage === 'overview') {
-        refreshLists();
-        if (!listTimer) listTimer = setInterval(refreshLists, 5000);
-        if (!durationTimer) durationTimer = setInterval(updateLiveDurations, 1000);
-      }
+      if ((currentPage === 'resources' || currentPage === 'settings') && !currentResources) refreshResources();
+      if (currentPage === 'overview') refreshLists();
+      schedulePageRefresh();
     }
 
     function showLogin(message, values = {}) {
@@ -394,13 +512,15 @@
       ++listRefreshSerial;
       listRefreshPending = false;
       dashboardView.classList.add('hidden');
+      if (!loginView.firstElementChild) {
+        const form = document.getElementById('login-template').content.cloneNode(true);
+        translateElements(form);
+        loginView.appendChild(form);
+      }
       loginView.classList.remove('hidden');
       logoutButton.classList.add('hidden');
       dashboardNav.classList.add('hidden');
-      if (listTimer) clearInterval(listTimer);
-      listTimer = null;
-      if (durationTimer) clearInterval(durationTimer);
-      durationTimer = null;
+      stopRefreshTimers();
       ++resourceRefreshSerial;
       resourceRefreshButton.disabled = false;
       renderResources(null);
@@ -414,13 +534,14 @@
     async function login(event) {
       event.preventDefault();
       const button = document.getElementById('login-submit');
+      const password = document.getElementById('password');
       if (button.disabled) return;
       button.disabled = true;
       setMessage('login-submit', 'Signing in…');
       setMessage('login-error', '');
       const body = JSON.stringify({
         username: document.getElementById('username').value,
-        password: document.getElementById('password').value
+        password: password.value
       });
       try {
         const response = await fetch('/api/admin/login', {
@@ -440,9 +561,9 @@
       } catch (_) {
         showLogin('Connection error');
       } finally {
-        document.getElementById('password').value = '';
+        password.value = '';
         button.disabled = false;
-        setMessage('login-submit', 'Login');
+        if (button.isConnected) setMessage('login-submit', 'Login');
       }
     }
 
@@ -766,61 +887,70 @@
       reconcileListRows(body, fragment);
     }
 
+    const sessionTemplate = document.getElementById('session-template').content.firstElementChild;
+
     function renderSessions(sessions) {
       currentSessions = sessions;
       const body = document.getElementById('sessions');
       syncListScroll('sessions', body);
       const fragment = document.createDocumentFragment();
       if (!sessions.length) {
-        appendEmptyRow(fragment, 3, state.sessions.search ? 'No matching sessions' : 'No active sessions',
-          state.sessions.search ? 'Try another session or user ID.' : 'Remote sessions will appear here when a connection starts.');
-        reconcileListRows(body, fragment);
-        return;
+        const empty = document.createElement('li');
+        empty.className = 'empty';
+        empty.dataset.rowKey = 'empty';
+        appendText(empty, 'span', t(state.sessions.search ? 'No matching sessions' : 'No active sessions'), 'empty-title');
+        appendText(empty, 'span', t(state.sessions.search ? 'Try another session or device ID.' :
+          'Remote sessions will appear here when a connection starts.'), 'empty-hint');
+        fragment.appendChild(empty);
       }
-      sessions.forEach(session => {
-        const row = document.createElement('tr');
+      translateElements(sessionTemplate);
+      for (const session of sessions) {
+        const row = sessionTemplate.cloneNode(true);
         row.dataset.rowKey = `session:${session.transmission_id}`;
-        row.className = 'session-row';
-        const transmissionCell = document.createElement('td');
-        labelCell(transmissionCell, 'Host');
-        appendText(transmissionCell, 'div', session.host_id, 'device-id');
+        const guests = session.guest_ids;
+        const recovering = session.recovering_count || 0;
+        const status = row.querySelector('.session-state');
+        if (recovering > 0) {
+          status.dataset.state = 'recovering';
+          status.textContent = recovering < guests.length
+            ? t('{count} of {total} recovering', {count: recovering, total: guests.length}) : t('Recovering');
+        } else if (guests.length && session.active !== false) {
+          status.dataset.state = 'connected';
+          status.textContent = t('Connected');
+        } else {
+          status.textContent = t('No controllers connected');
+        }
+
+        row.querySelector('.session-controller-label').textContent = guests.length > 1
+          ? t('{count} controllers', {count: guests.length}) : t('Controller');
+        const controllers = row.querySelector('.session-controllers');
+        for (const guest of guests) {
+          const peer = document.createElement('li');
+          appendText(peer, 'span', guest, 'device-id');
+          const route = session.guest_routes?.[guest];
+          const reported = route === 'direct' || route === 'relay';
+          const badge = appendText(peer, 'span', reported ? routeLabel(route) : t('Route unreported'), 'session-route');
+          if (reported) badge.dataset.route = route;
+          controllers.appendChild(peer);
+        }
+        row.querySelector('.session-host').textContent = session.host_id;
         if (session.transmission_id !== session.host_id) {
-          appendText(transmissionCell, 'span', t('Session {id}', {id: session.transmission_id}), 'subline session-id');
+          row.querySelector('.session-reference').textContent = t('Session ID: {id}', {id: session.transmission_id});
         }
-        if (session.recovering_count) appendText(transmissionCell, 'span',
-          t('Recovering: {count}', {count: session.recovering_count}), 'subline');
-        row.appendChild(transmissionCell);
-
-        const participantsCell = document.createElement('td');
-        labelCell(participantsCell, 'Controllers');
-        if (session.guest_ids.length > 1) {
-          appendText(participantsCell, 'span', t('{count} controllers', {count: session.guest_ids.length}), 'participant-count');
-        }
-        const guests = document.createElement('div');
-        guests.className = 'session-guests';
-        for (const guest of session.guest_ids)
-          appendText(guests, 'span', `${guest} · ${routeLabel(session.guest_routes?.[guest])}`);
-        if (!session.guest_ids.length) guests.textContent = '-';
-        participantsCell.appendChild(guests);
-        row.appendChild(participantsCell);
-
-        const actionCell = document.createElement('td');
-        labelCell(actionCell, 'Action');
-        const button = document.createElement('button');
-        button.className = 'danger';
-        button.type = 'button';
-        button.setAttribute('aria-label', `${t('Disconnect')} · ${session.transmission_id}`);
-        button.textContent = t('Disconnect');
+        const button = row.querySelector('button');
+        button.setAttribute('aria-label', t('Disconnect session {id}', {id: session.transmission_id}));
         button.dataset.id = session.transmission_id;
         button.dataset.host = session.host_id;
-        button.disabled = disconnectingSessions.has(session.transmission_id) || session.recovering_count > 0;
-        button.addEventListener('click', () => disconnectSession(button.dataset.id, button.dataset.host, button));
-        actionCell.appendChild(button);
-        row.appendChild(actionCell);
+        button.disabled = disconnectingSessions.has(session.transmission_id) || recovering > 0;
         fragment.appendChild(row);
-      });
+      }
       reconcileListRows(body, fragment);
     }
+
+    document.getElementById('sessions').addEventListener('click', event => {
+      const button = event.target.closest('button[data-id]');
+      if (button && !button.disabled) disconnectSession(button.dataset.id, button.dataset.host, button);
+    });
 
     function buildOverviewUrl() {
       const params = new URLSearchParams();
@@ -851,6 +981,10 @@
       return false;
     }
 
+    function syncSelectValue(select, value) {
+      if (select.value !== value) select.value = value;
+    }
+
     function updatePager(kind) {
       const page = state[kind];
       const prefix = kind === 'devices' ? 'device' : 'session';
@@ -859,10 +993,10 @@
       document.getElementById(`${prefix}-page-info`).textContent = t('{start}-{end} of {total}', {start, end, total: page.total});
       document.getElementById(`${prefix}-prev`).disabled = page.offset === 0;
       document.getElementById(`${prefix}-next`).disabled = page.offset + page.limit >= page.total;
-      document.getElementById(`${prefix}-limit`).value = String(page.limit);
+      syncSelectValue(document.getElementById(`${prefix}-limit`), String(page.limit));
       if (kind === 'devices') {
-        document.getElementById('device-kind').value = page.kind;
-        document.getElementById('device-sort').value = page.sort;
+        syncSelectValue(document.getElementById('device-kind'), page.kind);
+        syncSelectValue(document.getElementById('device-sort'), page.sort);
         document.getElementById('device-order').textContent = t(page.order === 'asc' ? 'ASC' : 'DESC');
         document.getElementById('device-order').title = t(page.order === 'asc' ? 'Ascending' : 'Descending');
         updateFilterSummary();
@@ -894,9 +1028,11 @@
         const count = counts && Object.prototype.hasOwnProperty.call(counts, value)
           ? Number(counts[value]) || 0
           : null;
-        option.textContent = count === null ? labels[value] : `${labels[value]} ${count}`;
+        const text = count === null ? labels[value] : `${labels[value]} ${count}`;
+        // Preserve the option's text node when only its live count changes.
+        if (option.firstChild.data !== text) option.firstChild.data = text;
       });
-      kindSelect.value = state.devices.kind;
+      syncSelectValue(kindSelect, state.devices.kind);
     }
 
     function applyDeviceClientFilters(options) {
@@ -921,7 +1057,7 @@
         const next = select.cloneNode(false);
         next.appendChild(fragment);
         patchListNode(select, next);
-        if (select.value !== selected) select.value = selected;
+        syncSelectValue(select, selected);
       }
       updateFilterSummary();
     }
@@ -946,24 +1082,31 @@
     let resourceRefreshSerial = 0;
     const resourceRefreshButton = document.getElementById('resource-refresh');
 
+    async function readServerSnapshot() {
+      const path = currentPage === 'settings' ? '/api/admin/capacity' : '/api/admin/resources';
+      const response = await fetch(path, {
+        credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000)
+      });
+      if (response.status === 401) { showLogin(''); return null; }
+      if (!response.ok) throw new Error();
+      return response.json();
+    }
+
     async function refreshResources() {
       if (resourceRefreshButton.disabled || savingCapacity) return false;
       resourceRefreshButton.disabled = true;
       const serial = ++resourceRefreshSerial;
       try {
-        const response = await fetch('/api/admin/resources', {
-          credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000)
-        });
-        if (serial !== resourceRefreshSerial) return false;
-        if (response.status === 401) { showLogin(''); return false; }
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (serial !== resourceRefreshSerial) return false;
+        const data = await readServerSnapshot();
+        if (!data || serial !== resourceRefreshSerial) return false;
         renderResources(data);
         setMessage('resource-error', '');
         return true;
       } catch (_) {
-        if (serial === resourceRefreshSerial) setMessage('resource-error', 'Connection error');
+        if (serial === resourceRefreshSerial) {
+          if (currentPage === 'settings') setMessage('dashboard-error', 'Unable to load the connection limit. Reload this page to retry.');
+          else setMessage('resource-error', 'Connection error');
+        }
         return false;
       } finally {
         if (serial === resourceRefreshSerial) resourceRefreshButton.disabled = false;
@@ -977,6 +1120,31 @@
       const display = (id, text) => { document.getElementById('resource-' + id).textContent = text; };
       const number = (value, digits = 0) => Number.isFinite(value)
         ? value.toLocaleString(locale(), {maximumFractionDigits: digits}) : '—';
+      if (currentPage === 'settings') {
+        document.getElementById('capacity-settings').hidden = !data?.limit_ceiling;
+        document.getElementById('admission-settings').hidden = !data?.admission_limits;
+        if (data?.admission_limits) {
+          for (const value of document.querySelectorAll('[data-admission-limit]')) {
+            value.textContent = number(data.admission_limits[value.dataset.admissionLimit]);
+          }
+        }
+        if (data?.limit_ceiling) {
+          document.getElementById('capacity-effective').textContent = number(data.connection_limit);
+          const sources = {override: 'Admin override', environment: 'Environment variable', builtin: 'Built-in default'};
+          document.getElementById('capacity-source').textContent = t(sources[data.limit_source] || '—');
+          document.getElementById('capacity-fd-limit').classList.toggle('hidden', data.connection_limit >= data.configured_limit);
+          const input = document.getElementById('capacity-input');
+          input.max = data.limit_ceiling;
+          input.placeholder = data.configured_limit;
+          document.getElementById('capacity-default').disabled = savingCapacity || !data.limit_overridden;
+          setMessage('capacity-current', 'Configured {configured} · Startup default {environment} · Maximum {ceiling}', {
+            configured: number(data.configured_limit), environment: number(data.environment_limit),
+            ceiling: number(data.limit_ceiling)
+          });
+        }
+        return;
+      }
+      if (currentPage !== 'resources') return;
       const unit = (value, scale, suffix, digits) => Number.isFinite(value)
         ? number(value / scale, digits) + ' ' + suffix : '—';
       display('sampled', data?.sampled_at ? new Date(data.sampled_at * 1000).toLocaleTimeString(locale()) : '—');
@@ -990,35 +1158,28 @@
       display('tx', unit(data?.tx_bytes_per_second, 125000, 'Mbps', 2));
       display('connections', number(data?.connections) + ' / ' + number(data?.connection_limit));
       display('fds', number(data?.fd_open) + ' / ' + number(data?.fd_limit));
-      document.getElementById('capacity-settings').hidden = !data?.limit_ceiling;
-      if (data?.limit_ceiling) {
-        const input = document.getElementById('capacity-input');
-        input.max = data.limit_ceiling;
-        input.placeholder = data.configured_limit;
-        document.getElementById('capacity-default').disabled = savingCapacity || !data.limit_overridden;
-        setMessage('capacity-current', 'Configured {configured} · Environment {environment} · Maximum {ceiling}', {
-          configured: number(data.configured_limit), environment: number(data.environment_limit),
-          ceiling: number(data.limit_ceiling)
-        });
-      }
     }
 
     async function saveCapacity(limit) {
-      if (savingCapacity || !currentResources) return;
-      const next = Math.min(limit ?? currentResources.environment_limit, currentResources.limit_ceiling);
-      if (next < currentResources.connections && next < currentResources.connection_limit &&
-          !confirm(t('Lower the limit below the current connection count? Existing connections will stay online. New connections will wait.'))) return;
+      if (savingCapacity || !currentResources?.limit_ceiling) return;
       savingCapacity = true;
-      ++resourceRefreshSerial;
-      resourceRefreshButton.disabled = true;
+      const serial = ++resourceRefreshSerial;
       const form = document.getElementById('capacity-form');
       for (const control of form.elements) control.disabled = true;
       setMessage('capacity-status', '');
+      let saved = false;
       try {
+        const latest = await readServerSnapshot();
+        if (!latest || serial !== resourceRefreshSerial) return;
+        renderResources(latest);
+        const next = Math.min(limit ?? latest.environment_limit, latest.limit_ceiling);
+        if (next < latest.connections && next < latest.connection_limit &&
+            !confirm(t('Lower the limit below the current connection count? Existing connections will stay online. New connections will wait.'))) return;
         const session = await fetch('/api/admin/data-session', {credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000)});
         if (session.status === 401) { showLogin(''); return; }
         if (!session.ok) throw new Error();
         const {csrf_token} = await session.json();
+        if (serial !== resourceRefreshSerial) return;
         const response = await fetch('/api/admin/capacity', {
           method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(12000),
           headers: {'Content-Type': 'application/json', 'X-CrossDesk-CSRF': csrf_token},
@@ -1026,18 +1187,25 @@
         });
         if (response.status === 401) { showLogin(''); return; }
         if (!response.ok) throw new Error((await response.json()).error);
-        const saved = await response.json();
-        if (currentResources) renderResources({...currentResources, configured_limit: saved.configured_limit,
-          connection_limit: saved.connection_limit, limit_overridden: saved.limit_overridden});
+        saved = true;
+        if (serial !== resourceRefreshSerial) return;
         form.reset();
+        const active = await readServerSnapshot();
+        if (!active || serial !== resourceRefreshSerial) return;
+        renderResources(active);
         setMessage('capacity-status', 'Connection limit saved.');
       } catch (error) {
+        if (serial !== resourceRefreshSerial) return;
+        if (saved) {
+          renderResources(null);
+          setMessage('dashboard-error', 'Limit saved. Reload the page to verify the effective value.');
+          return;
+        }
         setMessage('capacity-status', error.message === 'invalid_capacity'
           ? 'Enter a whole number from 1 to {ceiling}.' : 'Unable to save the limit. Refresh and retry.',
           {ceiling: currentResources?.limit_ceiling ?? '—'});
       } finally {
         savingCapacity = false;
-        resourceRefreshButton.disabled = false;
         for (const control of form.elements) control.disabled = false;
         document.getElementById('capacity-default').disabled = !currentResources?.limit_overridden;
       }
@@ -1090,7 +1258,8 @@
         const base = Number(cell.dataset.base) || 0;
         const capturedAt = Number(cell.dataset.capturedAt) || now;
         const rate = Number(cell.dataset.rate) || 1;
-        const value = formatDuration(base + rate * (now - capturedAt));
+        const elapsed = refreshSettings.enabled ? now - capturedAt : 0;
+        const value = formatDuration(base + rate * elapsed);
         if (cell.textContent !== value) cell.textContent = value;
       });
     }
@@ -1118,7 +1287,7 @@
     }
 
     async function refreshLists() {
-      if (currentPage !== 'overview' || document.hidden || dashboardView.classList.contains('hidden')) return;
+      if (currentPage !== 'overview' || dashboardView.classList.contains('hidden')) return;
       if (listRefreshInFlight) {
         listRefreshPending = true;
         return;
@@ -1187,7 +1356,7 @@
 
     async function disconnectSession(id, host, button) {
       if (disconnectingSessions.has(id)) return;
-      if (!confirm(t('Disconnect session {id} for host {host}? Devices stay online.', {id, host}))) return;
+      if (!confirm(t('Disconnect all controllers from {host} (session {id})? Devices will stay online.', {id, host}))) return;
       disconnectingSessions.add(id);
       button.disabled = true;
       try {
@@ -1201,10 +1370,7 @@
         setMessage('refresh-error', 'Failed to disconnect session');
       } finally {
         disconnectingSessions.delete(id);
-        button.disabled = false;
-        document.querySelectorAll('#sessions button[data-id]').forEach(current => {
-          if (current.dataset.id === id) current.disabled = false;
-        });
+        renderSessions(currentSessions);
       }
     }
 
@@ -1220,7 +1386,7 @@
     }, {capture: true});
 
     document.getElementById('language').addEventListener('change', event => setLanguage(event.target.value));
-    document.getElementById('login-form').addEventListener('submit', login);
+    loginView.addEventListener('submit', login);
     document.getElementById('logout').addEventListener('click', logout);
     document.getElementById('device-filter-toggle').addEventListener('click', (event) => {
       const expanded = event.currentTarget.getAttribute('aria-expanded') !== 'true';
@@ -1318,9 +1484,9 @@
     });
     document.getElementById('list-refresh').addEventListener('click', refreshLists);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && !dashboardView.classList.contains('hidden')) {
-        if (currentPage === 'resources') refreshResources();
-        else refreshLists();
+      schedulePageRefresh();
+      if (refreshPage && refreshSettings.enabled && !document.hidden && !dashboardView.classList.contains('hidden')) {
+        refreshPage();
       }
     });
     Object.assign(chinese, {
@@ -1380,7 +1546,7 @@
       dataElement('result').classList.add('hidden');
       dataElement('summary').replaceChildren();
       dataElement('presence').replaceChildren();
-      dataElement('admin-password').value = '';
+      dataElement('admin-password')?.remove();
       dataElement('confirm-id').value = '';
       dataElement('verified').checked = false;
       setMessage('data-error', '');
@@ -1389,9 +1555,11 @@
     }
 
     function updateDataButtons() {
-      for (const id of ['device-id', 'request-ref', 'admin-password', 'verified', 'scope', 'confirm-id']) {
+      for (const id of ['device-id', 'request-ref', 'verified', 'scope', 'confirm-id']) {
         dataElement(id).disabled = dataBusy;
       }
+      const password = dataElement('admin-password');
+      if (password) password.disabled = dataBusy;
       dataElement('query').disabled = dataBusy;
       dataElement('export').disabled = dataBusy || !dataPreview;
       dataElement('cleanup').disabled = dataBusy || !dataPreview || !dataPreview.cleanup_allowed;
@@ -1478,6 +1646,8 @@
         }, serial);
         if (!result || serial !== dataSerial) return;
         dataPreview = result.data;
+        const template = dataElement('password-template');
+        template.after(template.content.cloneNode(true));
         renderDataPreview();
       } catch (error) {
         if (serial === dataSerial) setMessage('data-error', dataErrorMessage(error.message));
@@ -1678,6 +1848,7 @@
     function renderRisk() {
       const rows = riskElement('rows');
       const focused = document.activeElement?.dataset.riskKey;
+      const headings = rows.closest('table').tHead.rows[0].cells;
       rows.replaceChildren();
       for (const item of riskItems) {
         const row = document.createElement('tr');
@@ -1699,7 +1870,9 @@
         clear.disabled = riskBusy || riskStale;
         clear.textContent = t(item.manual || item.retry_after > 0 ? 'Clear restriction' : 'Clear record');
         clear.addEventListener('click', () => mutateRisk({action: 'clear', scope: item.scope, target: item.target}));
-        actions.append(clear); row.append(actions); rows.append(row);
+        actions.append(clear); row.append(actions);
+        Array.from(row.cells).forEach((cell, index) => { cell.dataset.label = headings[index].textContent; });
+        rows.append(row);
       }
       if (!riskItems.length) {
         const row = document.createElement('tr'), cell = document.createElement('td');
@@ -1783,7 +1956,7 @@
     updateRefreshTime();
     applyDeviceCounts();
     applyDeviceKindCounts();
-    const checkSession = currentPage === 'resources' ? refreshResources : refreshStats;
+    const checkSession = currentPage === 'resources' || currentPage === 'settings' ? refreshResources : refreshStats;
     checkSession().then((ok) => {
       if (ok) showDashboard();
       else showLogin('');
