@@ -22,6 +22,7 @@
         </div>
         <nav id="dashboard-nav" class="header-nav hidden" aria-label="Main navigation" data-i18n-aria-label="Main navigation">
           <a href="/admin/overview" data-page-link="overview" data-i18n="Overview">Overview</a>
+          <a href="/admin/resources" data-page-link="resources" data-i18n="Server resources">Server resources</a>
           <a href="/admin/data" data-page-link="data" data-i18n="Data management">Data management</a>
           <a href="/admin/risk" data-page-link="risk" data-i18n="Risk controls">Risk controls</a>
           <a href="/admin/announcements" data-page-link="announcements" data-i18n="Announcements">Announcements</a>
@@ -306,6 +307,57 @@
               </div>
             </section>
           </div>
+        </section>
+        <section id="resources-page" class="hidden" data-page="resources" aria-labelledby="resources-title">
+          <div class="page-heading">
+            <h1 id="resources-title" data-i18n="Server resources">Server resources</h1>
+            <div class="refresh-controls">
+              <div class="refresh-meta">
+                <span id="resource-refresh-status" class="refresh-status" role="status" data-i18n="Auto-refresh · 5s">Auto-refresh · 5s</span>
+                <span class="last-refresh"><span data-i18n="Last refresh:">Last refresh:</span> <time id="resource-sampled">—</time></span>
+              </div>
+              <button id="resource-refresh" type="button" data-i18n="Refresh">Refresh</button>
+            </div>
+          </div>
+          <div id="resource-error" class="error refresh-error" role="alert"></div>
+          <div class="resource-grid">
+            <section class="panel resource-panel"><h2 data-i18n="CPU">CPU</h2>
+              <dl>
+                <div><dt data-i18n="Host CPU">Host CPU</dt><dd id="resource-host-cpu">—</dd></div>
+                <div><dt data-i18n="Server process (100% per core)">Server process (100% per core)</dt><dd id="resource-process-cpu">—</dd></div>
+              </dl>
+            </section>
+            <section class="panel resource-panel"><h2 data-i18n="Memory">Memory</h2>
+              <dl>
+                <div><dt data-i18n="Host available / total">Host available / total</dt><dd id="resource-memory">—</dd></div>
+                <div><dt data-i18n="Server process RSS">Server process RSS</dt><dd id="resource-rss">—</dd></div>
+              </dl>
+            </section>
+            <section class="panel resource-panel"><h2 data-i18n="Network">Network</h2>
+              <dl>
+                <div><dt data-i18n="Receive">Receive</dt><dd id="resource-rx">—</dd></div>
+                <div><dt data-i18n="Transmit">Transmit</dt><dd id="resource-tx">—</dd></div>
+              </dl>
+              <small id="resource-interface"></small>
+            </section>
+            <section class="panel resource-panel"><h2 data-i18n="Signaling capacity">Signaling capacity</h2>
+              <dl>
+                <div><dt data-i18n="Connections / limit">Connections / limit</dt><dd id="resource-connections">—</dd></div>
+                <div><dt data-i18n="Open descriptors / limit">Open descriptors / limit</dt><dd id="resource-fds">—</dd></div>
+              </dl>
+            </section>
+          </div>
+          <section id="capacity-settings" class="panel resource-panel" aria-labelledby="capacity-title" hidden>
+            <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
+            <p id="capacity-current"></p>
+            <form id="capacity-form">
+              <label for="capacity-input" data-i18n="New connection limit">New connection limit</label>
+              <input id="capacity-input" type="number" min="1" step="1" required>
+              <button type="submit" class="primary" data-i18n="Apply limit">Apply limit</button>
+              <button type="button" id="capacity-default" data-i18n="Use environment default">Use environment default</button>
+            </form>
+            <p id="capacity-status" role="status"></p>
+          </section>
         </section>
         <section id="risk-page" class="hidden" data-page="risk" aria-labelledby="risk-title">
           <div class="page-heading">

@@ -18,7 +18,19 @@ Set both `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, then run `sudo docker 
 | Active Sessions → Disconnect | Confirm to disconnect the selected session; devices stay online |
 | Refresh lists / Logout | Refresh manually / sign out |
 
-The top navigation includes **Overview** (`/admin/overview`) for metrics, clients and active sessions; **Data management** (`/admin/data`) for querying, exporting and cleaning device records; **Risk controls** (`/admin/risk`) for password restrictions; and **About** (`/admin/about`) for the server version, project description, license and project links. Each page supports direct links, reloads and browser back/forward navigation. If authentication is required, signing in opens the originally requested page. `/admin` continues to show the overview by default.
+The top navigation includes **Overview** (`/admin/overview`) for clients and active sessions, **Server resources** (`/admin/resources`) for host metrics, process metrics and connection limits, **Data management** (`/admin/data`) for querying, exporting and cleaning device records; **Risk controls** (`/admin/risk`) for password restrictions; and **About** (`/admin/about`) for the server version, project description, license and project links. Each page supports direct links, reloads and browser back/forward navigation. If authentication is required, signing in opens the originally requested page. `/admin` continues to show the overview by default.
+
+### Server resources and connection limits
+
+Open **Server resources** in the top navigation to see host and process CPU (100% per core for the process), available and total host memory, process RSS, default IPv4 interface traffic, open file descriptors and signaling connections. On Linux, host and network metrics reflect the namespaces visible to the service. The resources page refreshes every five seconds while visible. Rates require two consecutive samples. Unavailable readings appear as `—`. Only authenticated admin responses include these metrics.
+
+Use **Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `CROSSDESK_MAX_CONNECTIONS`. **Use environment default** clears the override. The console shows the effective limit and the maximum supported by the process file descriptor budget. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit. Handshake and per-source limits still apply independently.
+
+If a full listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
+
+```sh
+sqlite3 -cmd '.timeout 3000' /var/lib/crossdesk/db/crossdesk-server.db 'UPDATE server_runtime SET max_connections=22528 WHERE id=1;'
+```
 
 ### Device risk controls
 

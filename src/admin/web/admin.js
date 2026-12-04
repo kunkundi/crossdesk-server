@@ -1,4 +1,25 @@
     const chinese = {
+      "Server resources": "服务器资源",
+      "Host CPU": "整机 CPU",
+      "Server process (100% per core)": "信令进程（单核 100%）",
+      "Memory": "内存",
+      "Host available / total": "主机可用 / 总量",
+      "Server process RSS": "信令进程常驻内存",
+      "Network": "网络",
+      "Receive": "入站",
+      "Transmit": "出站",
+      "Signaling capacity": "信令容量",
+      "Connections / limit": "当前连接 / 生效上限",
+      "Open descriptors / limit": "打开的文件描述符 / 上限",
+      "Change connection limit": "调整连接上限",
+      "New connection limit": "新连接上限",
+      "Apply limit": "立即应用",
+      "Use environment default": "恢复环境变量默认值",
+      "Configured {configured} · Environment {environment} · Maximum {ceiling}": "配置值 {configured} · 环境变量默认值 {environment} · 允许的最大值 {ceiling}",
+      "Connection limit saved.": "连接上限已生效。",
+      "Unable to save the limit. Refresh and retry.": "未能保存连接上限，请刷新后重试。",
+      "Enter a whole number from 1 to {ceiling}.": "请输入 1 至 {ceiling} 的整数。",
+      "Lower the limit below the current connection count? Existing connections will stay online. New connections will wait.": "上限将低于当前连接数。已有连接会保持在线，新连接需要等待。是否继续？",
       "Risk controls": "风控管理",
       "Restrict password attempts by source. Signature logins and existing sessions stay available.": "按来源限制密码尝试。签名登录与已有会话不受影响。",
       "Controller ID": "控制端 ID",
@@ -255,8 +276,8 @@
       element.dataset.i18n = key;
       element.dataset.i18nValues = JSON.stringify(values);
       element.textContent = t(key, values);
-      if (id === 'refresh-error' && ['', 'Connection error', 'Failed to refresh lists'].includes(key)) {
-        const status = document.getElementById('refresh-status');
+      if ((id === 'refresh-error' || id === 'resource-error') && ['', 'Connection error', 'Failed to refresh lists'].includes(key)) {
+        const status = document.getElementById(id === 'resource-error' ? 'resource-refresh-status' : 'refresh-status');
         status.classList.toggle('failed', Boolean(key));
         status.dataset.i18n = key ? 'Refresh failed' : 'Auto-refresh · 5s';
         const statusText = t(status.dataset.i18n);
@@ -268,6 +289,7 @@
       language = value === 'zh' ? 'zh' : 'en';
       try { localStorage.setItem(languageStorageKey, language); } catch (_) {}
       translatePage();
+      renderResources(currentResources);
       updateRefreshTime();
       applyDeviceKindCounts();
       applyDeviceClientFilters();
@@ -291,9 +313,10 @@
     const logoutButton = document.getElementById('logout');
     const dashboardNav = document.getElementById('dashboard-nav');
     const pagePath = window.location.pathname.replace(/\/$/, '');
-    const currentPage = pagePath === '/admin/risk' ? 'risk' : pagePath === '/admin/announcements' ? 'announcements' : pagePath === '/admin/data' ? 'data'
-      : pagePath === '/admin/about' ? 'about' : 'overview';
-    const pageLabels = {risk: 'Risk controls', overview: 'Overview', data: 'Data management', about: 'About', announcements: 'Announcements'};
+    const pageLabels = {overview: 'Overview', resources: 'Server resources', data: 'Data management',
+      risk: 'Risk controls', announcements: 'Announcements', about: 'About'};
+    const currentPage = Array.from(dashboardNav.querySelectorAll('[data-page-link]'))
+      .find(link => link.pathname === pagePath)?.dataset.pageLink || 'overview';
 
     function updateDocumentTitle() {
       const title = loginView.classList.contains('hidden') ? pageLabels[currentPage] : 'Admin Login';
@@ -348,6 +371,10 @@
       updateDocumentTitle();
       if (currentPage === 'announcements') loadAnnouncements();
       if (currentPage === 'risk') { loadRisk(); if (!listTimer) listTimer = setInterval(loadRisk, 5000); }
+      if (currentPage === 'resources') {
+        if (!currentResources) refreshResources();
+        if (!listTimer) listTimer = setInterval(() => { if (!document.hidden) refreshResources(); }, 5000);
+      }
       if (currentPage === 'overview') {
         refreshLists();
         if (!listTimer) listTimer = setInterval(refreshLists, 5000);
@@ -374,6 +401,12 @@
       listTimer = null;
       if (durationTimer) clearInterval(durationTimer);
       durationTimer = null;
+      ++resourceRefreshSerial;
+      resourceRefreshButton.disabled = false;
+      renderResources(null);
+      setMessage('resource-error', '');
+      document.getElementById('capacity-form').reset();
+      setMessage('capacity-status', '');
       setMessage('login-error', message || '', values);
       updateDocumentTitle();
     }
@@ -908,6 +941,114 @@
       element.title = text;
     }
 
+    let currentResources = null;
+    let savingCapacity = false;
+    let resourceRefreshSerial = 0;
+    const resourceRefreshButton = document.getElementById('resource-refresh');
+
+    async function refreshResources() {
+      if (resourceRefreshButton.disabled || savingCapacity) return false;
+      resourceRefreshButton.disabled = true;
+      const serial = ++resourceRefreshSerial;
+      try {
+        const response = await fetch('/api/admin/resources', {
+          credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000)
+        });
+        if (serial !== resourceRefreshSerial) return false;
+        if (response.status === 401) { showLogin(''); return false; }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (serial !== resourceRefreshSerial) return false;
+        renderResources(data);
+        setMessage('resource-error', '');
+        return true;
+      } catch (_) {
+        if (serial === resourceRefreshSerial) setMessage('resource-error', 'Connection error');
+        return false;
+      } finally {
+        if (serial === resourceRefreshSerial) resourceRefreshButton.disabled = false;
+      }
+    }
+
+    resourceRefreshButton.addEventListener('click', refreshResources);
+
+    function renderResources(data) {
+      currentResources = data;
+      const display = (id, text) => { document.getElementById('resource-' + id).textContent = text; };
+      const number = (value, digits = 0) => Number.isFinite(value)
+        ? value.toLocaleString(locale(), {maximumFractionDigits: digits}) : '—';
+      const unit = (value, scale, suffix, digits) => Number.isFinite(value)
+        ? number(value / scale, digits) + ' ' + suffix : '—';
+      display('sampled', data?.sampled_at ? new Date(data.sampled_at * 1000).toLocaleTimeString(locale()) : '—');
+      display('host-cpu', unit(data?.host_cpu_percent, 1, '%', 1));
+      display('process-cpu', unit(data?.process_cpu_percent, 1, '%', 1));
+      display('memory', unit(data?.memory_available_bytes, 2 ** 30, 'GiB', 2) + ' / ' +
+        unit(data?.memory_total_bytes, 2 ** 30, 'GiB', 2));
+      display('rss', unit(data?.process_rss_bytes, 2 ** 20, 'MiB', 0));
+      display('interface', data?.interface || '');
+      display('rx', unit(data?.rx_bytes_per_second, 125000, 'Mbps', 2));
+      display('tx', unit(data?.tx_bytes_per_second, 125000, 'Mbps', 2));
+      display('connections', number(data?.connections) + ' / ' + number(data?.connection_limit));
+      display('fds', number(data?.fd_open) + ' / ' + number(data?.fd_limit));
+      document.getElementById('capacity-settings').hidden = !data?.limit_ceiling;
+      if (data?.limit_ceiling) {
+        const input = document.getElementById('capacity-input');
+        input.max = data.limit_ceiling;
+        input.placeholder = data.configured_limit;
+        document.getElementById('capacity-default').disabled = savingCapacity || !data.limit_overridden;
+        setMessage('capacity-current', 'Configured {configured} · Environment {environment} · Maximum {ceiling}', {
+          configured: number(data.configured_limit), environment: number(data.environment_limit),
+          ceiling: number(data.limit_ceiling)
+        });
+      }
+    }
+
+    async function saveCapacity(limit) {
+      if (savingCapacity || !currentResources) return;
+      const next = Math.min(limit ?? currentResources.environment_limit, currentResources.limit_ceiling);
+      if (next < currentResources.connections && next < currentResources.connection_limit &&
+          !confirm(t('Lower the limit below the current connection count? Existing connections will stay online. New connections will wait.'))) return;
+      savingCapacity = true;
+      ++resourceRefreshSerial;
+      resourceRefreshButton.disabled = true;
+      const form = document.getElementById('capacity-form');
+      for (const control of form.elements) control.disabled = true;
+      setMessage('capacity-status', '');
+      try {
+        const session = await fetch('/api/admin/data-session', {credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(12000)});
+        if (session.status === 401) { showLogin(''); return; }
+        if (!session.ok) throw new Error();
+        const {csrf_token} = await session.json();
+        const response = await fetch('/api/admin/capacity', {
+          method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(12000),
+          headers: {'Content-Type': 'application/json', 'X-CrossDesk-CSRF': csrf_token},
+          body: JSON.stringify({max_connections: limit})
+        });
+        if (response.status === 401) { showLogin(''); return; }
+        if (!response.ok) throw new Error((await response.json()).error);
+        const saved = await response.json();
+        if (currentResources) renderResources({...currentResources, configured_limit: saved.configured_limit,
+          connection_limit: saved.connection_limit, limit_overridden: saved.limit_overridden});
+        form.reset();
+        setMessage('capacity-status', 'Connection limit saved.');
+      } catch (error) {
+        setMessage('capacity-status', error.message === 'invalid_capacity'
+          ? 'Enter a whole number from 1 to {ceiling}.' : 'Unable to save the limit. Refresh and retry.',
+          {ceiling: currentResources?.limit_ceiling ?? '—'});
+      } finally {
+        savingCapacity = false;
+        resourceRefreshButton.disabled = false;
+        for (const control of form.elements) control.disabled = false;
+        document.getElementById('capacity-default').disabled = !currentResources?.limit_overridden;
+      }
+    }
+
+    document.getElementById('capacity-form').addEventListener('submit', event => {
+      event.preventDefault();
+      void saveCapacity(document.getElementById('capacity-input').valueAsNumber);
+    });
+    document.getElementById('capacity-default').addEventListener('click', () => { void saveCapacity(null); });
+
     function applyStats(stats) {
       if (stats.server_version) {
         document.getElementById('server-version').textContent = stats.server_version;
@@ -1178,7 +1319,8 @@
     document.getElementById('list-refresh').addEventListener('click', refreshLists);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && !dashboardView.classList.contains('hidden')) {
-        refreshLists();
+        if (currentPage === 'resources') refreshResources();
+        else refreshLists();
       }
     });
     Object.assign(chinese, {
@@ -1641,7 +1783,8 @@
     updateRefreshTime();
     applyDeviceCounts();
     applyDeviceKindCounts();
-    refreshStats().then((ok) => {
+    const checkSession = currentPage === 'resources' ? refreshResources : refreshStats;
+    checkSession().then((ok) => {
       if (ok) showDashboard();
       else showLogin('');
     }).catch(() => showLogin(''));

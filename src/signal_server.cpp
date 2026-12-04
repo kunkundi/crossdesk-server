@@ -255,7 +255,15 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   admin_read_controller_->SetAuthLimiter(signal_negotiation_->AuthLimiter());
   admin_controller_->SetSessionRecovery(session_recovery_.get());
   admin_read_controller_->SetSessionRecovery(session_recovery_.get());
-  max_connections_ = EnvMillis("CROSSDESK_MAX_CONNECTIONS", 8192, 1, 65536);
+  admin_read_controller_->SetResourceSampler([this] { return resource_monitor_.Sample(); });
+  admin_controller_->SetConnectionLimitHandler([this](int limit) {
+    server_.get_io_service().post([this, limit] { ApplyConnectionLimit(limit); });
+  });
+  environment_limit_ = EnvMillis("CROSSDESK_MAX_CONNECTIONS", 8192, 1, 65536);
+  const auto saved_limit = device_db_manager_->ReadConnectionLimit();
+  if (!saved_limit) throw std::runtime_error("Cannot read connection limit");
+  override_limit_ = *saved_limit;
+  max_connections_ = override_limit_ ? static_cast<size_t>(override_limit_) : environment_limit_;
   max_handshakes_ = EnvMillis("CROSSDESK_MAX_HANDSHAKES", 128, 1, 4096);
   max_source_handshakes_ =
       EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY", 16, 1, 4096);
@@ -345,6 +353,18 @@ void SignalServer::RetryAccept() {
     accept_retry_pending_ = false;
     if (!ec) AcceptNext();
   });
+}
+
+void SignalServer::ApplyConnectionLimit(int override_limit) {
+  if (override_limit_ == override_limit) return;
+  const size_t configured = override_limit ? static_cast<size_t>(override_limit) : environment_limit_;
+  const auto effective = std::min(configured, connection_ceiling_);
+  application_worker_->GrowLifecycleReserve(effective + credential_worker_count_ + 4);
+  LOG_INFO("Connection limit updated: previous={} configured={} effective={} source={}",
+           max_connections_, configured, effective, override_limit ? "override" : "environment");
+  override_limit_ = override_limit;
+  max_connections_ = effective;
+  WakeAccept();
 }
 
 void SignalServer::WakeAccept() {
@@ -704,6 +724,11 @@ void SignalServer::AcceptNext() {
       return;
     }
     ++diagnostics_.accepted;
+    // A lower limit can take effect while this async_accept is outstanding.
+    if (connections_.size() + pending_cleanup_ >= max_connections_) {
+      AcceptNext();
+      return;
+    }
     asio::error_code peer_error;
     auto peer = socket->remote_endpoint(peer_error);
     std::string source_address = "unknown";
@@ -964,7 +989,13 @@ void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
                            con->get_request_header("Cookie"),
                            con->get_request_header("X-CrossDesk-CSRF"),
                            con->get_request_header("Content-Type"),
-                           it->second->source_address};
+                           it->second->source_address, {}};
+  if (admin) {
+    request.capacity = {connections_.size(), max_connections_,
+                        override_limit_ ? static_cast<size_t>(override_limit_) : environment_limit_,
+                        connection_ceiling_, environment_limit_, override_limit_ != 0,
+                        fd_usage_.open, fd_usage_.soft_limit};
+  }
   auto state = it->second;
   // Explicitly retain deferred connections: defer_http_response cancels the
   // library's handshake timer. Our deadline below bounds their lifetime.
@@ -1045,7 +1076,12 @@ void SignalServer::ScheduleRuntimeHeartbeat() {
   runtime_job_pending_ = application_worker_->Submit([this] {
     device_db_manager_->RecordRuntimeHeartbeat();
     session_recovery_->Expire();
-    server_.get_io_service().post([this] { runtime_job_pending_ = false; });
+    // Also pick up privileged local SQLite changes when the listener is full.
+    const auto limit = device_db_manager_->ReadConnectionLimit();
+    server_.get_io_service().post([this, limit] {
+      runtime_job_pending_ = false;
+      if (limit) ApplyConnectionLimit(*limit);
+    });
   });
 }
 
@@ -1281,8 +1317,9 @@ void SignalServer::Run() {
             fd_usage_.open + static_cast<int64_t>(fd_reserve_))
       throw std::runtime_error(
           "Insufficient file descriptors for configured reserve");
-    max_connections_ = std::min<size_t>(
-        max_connections_, fd_usage_.soft_limit - fd_usage_.open - fd_reserve_);
+    connection_ceiling_ = std::min<size_t>(
+        connection_ceiling_, fd_usage_.soft_limit - fd_usage_.open - fd_reserve_);
+    max_connections_ = std::min(max_connections_, connection_ceiling_);
   }
   LOG_INFO("Connection capacity: configured_max_connections={} "
            "effective_max_connections={} fd_open={} fd_soft_limit={} "
@@ -1318,7 +1355,8 @@ void SignalServer::RequestBackpressureClose(websocketpp::connection_hdl hdl) {
   std::lock_guard<std::mutex> lock(backpressure_mutex_);
   // Unique live handles are bounded by admission. Coalesce all overload
   // notifications into one I/O callback rather than flooding asio::post.
-  if (backpressure_connections_.size() < max_connections_)
+  // The ceiling also covers existing handles draining after a live reduction.
+  if (backpressure_connections_.size() < connection_ceiling_)
     backpressure_connections_.insert(hdl);
   if (backpressure_posted_) return;
   backpressure_posted_ = true;

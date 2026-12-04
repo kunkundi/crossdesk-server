@@ -96,6 +96,7 @@ class SignalServer {
   bool HandshakeLimitReached();
   void RetryAccept();
   void WakeAccept();
+  void ApplyConnectionLimit(int override_limit);
   size_t SourceTrackingLimit() const;
   bool AdmitSource(const std::string& address);
   void CompleteHandshake(const std::shared_ptr<ConnectionState>& state,
@@ -178,7 +179,10 @@ class SignalServer {
   bool fd_sample_pending_ = false;
   uint64_t next_connection_id_ = 1;
   size_t pending_cleanup_ = 0;
-  size_t max_connections_ = 8192;
+  size_t max_connections_ = 8192, environment_limit_ = 8192;
+  size_t connection_ceiling_ = 65536;  // Fixed before any requests are served.
+  int override_limit_ = 0;
+  ServerResourceMonitor resource_monitor_;  // Used only on the admin read worker.
   const size_t fd_reserve_ = 256;
   size_t max_handshakes_ = 128;
   std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>>

@@ -126,6 +126,18 @@ main:focus { outline: none; }
 .metric-online { border-right: 1px solid var(--border); padding-right: 10px; }
 .metric-session .metric-values { grid-template-columns: minmax(0, 1fr); }
 .daily-coverage { margin: -12px 0 22px; color: var(--muted); font-size: 11px; }
+.resource-panel { padding: 16px 18px; }
+.resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 16px; }
+.resource-panel h2 { margin: 0 0 12px; font-size: 15px; }
+.resource-grid dl { margin: 0; }
+.resource-grid dl > div { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; }
+.resource-grid dt, .resource-grid small, #capacity-current { color: var(--muted); font-size: 12px; }
+.resource-grid dd { margin: 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#capacity-settings { margin-top: 16px; }
+#capacity-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#capacity-input { width: 105px; }
+#capacity-status { font-size: 13px; }
+#capacity-status:empty { display: none; }
 .panel { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
 .presence-panel, .sessions-panel { margin: 0; }
 .section-heading { padding: 16px 18px 14px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -331,7 +343,7 @@ tbody tr:last-child > td { border-bottom: 0; }
   .header-actions { gap: 6px; }
   .header-actions button, .header-actions select { min-height: 44px; padding-left: 8px; padding-right: 8px; }
   #language { width: 94px; font-size: 16px; }
-  .header-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: auto; gap: 4px; overflow: visible; }
+  .header-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: auto; gap: 4px; overflow: visible; }
   .header-nav a { justify-content: center; min-height: 44px; padding: 4px 0; text-align: center; white-space: normal; font-size: 12px; line-height: 1.3; }
   main { padding: 16px max(16px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   input, select, textarea { font-size: 16px; }
@@ -339,7 +351,7 @@ tbody tr:last-child > td { border-bottom: 0; }
   select { height: 44px; }
   .page-heading { gap: 12px; flex-wrap: wrap; }
   .page-heading h1 { font-size: 20px; }
-  #overview > .page-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  #overview > .page-heading, #resources-page > .page-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
   .refresh-controls { display: contents; }
   .refresh-meta { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; text-align: left; font-size: 11px; }
   .last-refresh { font-size: 11px; }

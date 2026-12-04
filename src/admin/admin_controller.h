@@ -17,6 +17,17 @@
 class NotificationService;
 class SessionRecovery;
 
+struct AdminConnectionCapacity {
+  size_t connections = 0;
+  size_t effective = 0;
+  size_t configured = 0;
+  size_t ceiling = 0;
+  size_t environment = 0;
+  bool overridden = false;
+  int64_t open_fds = -1;
+  int64_t fd_limit = -1;
+};
+
 struct AdminHttpRequest {
   std::string method;
   std::string resource;
@@ -25,6 +36,7 @@ struct AdminHttpRequest {
   std::string csrf_token;
   std::string content_type;
   std::string source_address;  // Trusted TCP peer IP, without its source port.
+  AdminConnectionCapacity capacity;  // Captured together on the network thread.
 };
 
 struct AdminHttpResponse {
@@ -50,6 +62,12 @@ class AdminController {
   void SetDeviceDataCleanupCallback(std::function<void(const std::string&)> fn) {
     device_data_cleanup_ = std::move(fn);
   }
+  void SetResourceSampler(std::function<nlohmann::json()> sample) {
+    sample_resources_ = std::move(sample);
+  }
+  void SetConnectionLimitHandler(std::function<void(int)> apply) {
+    apply_connection_limit_ = std::move(apply);
+  }
   void InvalidateStatsCache() { stats_cache_ = nullptr; }
   void SetNotificationService(NotificationService* notifications) {
     notifications_ = notifications;
@@ -67,11 +85,15 @@ class AdminController {
   AdminHttpResponse HandleAdminAsset(const AdminHttpRequest& request);
   AdminHttpResponse HandleDisconnect(const AdminHttpRequest& request);
   AdminHttpResponse HandleDeviceData(const AdminHttpRequest& request);
+  AdminHttpResponse HandleCapacity(const AdminHttpRequest& request);
   AdminHttpResponse HandleRiskControl(const AdminHttpRequest& request);
 
   bool IsAuthorized(const AdminHttpRequest& request);
   nlohmann::json BuildStats() const;
-  nlohmann::json BuildAdminStats() const;
+  nlohmann::json BuildResources(const AdminConnectionCapacity& capacity) const;
+  nlohmann::json BuildAdminStats(const AdminHttpRequest& request) const;
+  std::function<nlohmann::json()> sample_resources_;
+  std::function<void(int)> apply_connection_limit_;
   AdminHttpResponse JsonResponse(int status, const nlohmann::json& body) const;
   AdminHttpResponse HtmlResponse(int status, const std::string& body) const;
   AdminHttpResponse ErrorResponse(int status, const std::string& error) const;

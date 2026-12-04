@@ -164,13 +164,13 @@ bool ColumnExists(sqlite3* db, const std::string& table,
 }
 
 void EnsureIntegerColumn(sqlite3* db, const std::string& table,
-                         const std::string& column) {
+                         const std::string& column, const char* constraint = "") {
   if (ColumnExists(db, table, column)) {
     return;
   }
 
   std::string sql = "ALTER TABLE " + table + " ADD COLUMN " + column +
-                    " INTEGER NOT NULL DEFAULT 0;";
+                    " INTEGER NOT NULL DEFAULT 0 " + constraint + ";";
   char* err_msg = nullptr;
   if (sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &err_msg) != SQLITE_OK) {
     std::string error = SqliteExecError(db, err_msg);
@@ -559,6 +559,9 @@ void DeviceDBManager::InitDB() {
     throw std::runtime_error("Failed to create server_runtime table: " +
                              error);
   }
+
+  EnsureIntegerColumn(db_, "server_runtime", "max_connections",
+                      "CHECK(typeof(max_connections)='integer' AND max_connections BETWEEN 0 AND 65536)");
 
   if (sqlite3_exec(db_, sql_server_runtime_init, nullptr, nullptr,
                    &err_msg) != SQLITE_OK) {
@@ -950,6 +953,32 @@ int64_t DeviceDBManager::GetRuntimeLastSeen() {
   }
   sqlite3_finalize(stmt);
   return last_seen_at;
+}
+
+std::optional<int> DeviceDBManager::ReadConnectionLimit() {
+  std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, "SELECT max_connections FROM server_runtime WHERE id=1",
+                         -1, &stmt, nullptr) != SQLITE_OK) return std::nullopt;
+  std::optional<int> result;
+  if (sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_type(stmt, 0) == SQLITE_INTEGER) {
+    const auto value = sqlite3_column_int64(stmt, 0);
+    if (value >= 0 && value <= 65536) result = static_cast<int>(value);
+  }
+  sqlite3_finalize(stmt);
+  return result;
+}
+
+bool DeviceDBManager::WriteConnectionLimit(int limit) {
+  std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+  if (limit < 0 || limit > 65536) return false;
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, "UPDATE server_runtime SET max_connections=? WHERE id=1",
+                         -1, &stmt, nullptr) != SQLITE_OK) return false;
+  sqlite3_bind_int(stmt, 1, limit);
+  const bool ok = sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db_) == 1;
+  sqlite3_finalize(stmt);
+  return ok;
 }
 
 bool DeviceDBManager::RecordRuntimeHeartbeat() {

@@ -37,6 +37,11 @@ class BoundedExecutor {
     cv_.notify_one();
     return true;
   }
+  // Existing owners can still require cleanup after admission is reduced.
+  void GrowLifecycleReserve(size_t reserve) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (reserve > reserve_) reserve_ = reserve;
+  }
   void Stop() {
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -64,7 +69,8 @@ class BoundedExecutor {
       }
     }
   }
-  const size_t capacity_, reserve_;
+  const size_t capacity_;
+  size_t reserve_;
   std::function<void(std::exception_ptr)> on_error_;
   std::mutex mutex_;
   std::condition_variable cv_;
