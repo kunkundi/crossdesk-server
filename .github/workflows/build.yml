@@ -105,8 +105,15 @@ jobs:
           xmake f -p windows -a x64 -m release --runtimes=MT -y
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           xmake b -y crossdesk_server
-      - name: Package Windows deployment
-        run: ./windows/package.ps1
+      - name: Set up Python for the Windows launcher
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bundle Windows server and update launcher
+        run: |
+          python -m pip install pyinstaller==6.16.0 pywin32==311
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./windows/package.ps1
       - uses: actions/upload-artifact@v6
         with:
           name: crossdesk_server-windows-x64
@@ -359,18 +366,20 @@ jobs:
         env:
           CROSSDESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
         run: |
-          cp compose.yaml compose.update.yaml updater/crossdesk-update.py dist/
+          cp compose.yaml compose.update.yaml updater/{crossdesk-update,install-linux}.py dist/
           for arch in amd64 arm64; do
             stage=$(mktemp -d)
             cp "dist/crossdesk_server-linux-${arch}" "$stage/crossdesk_server"
             chmod 0755 "$stage/crossdesk_server"
             cp -r src/admin/web "$stage/admin"
-            (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/dist/crossdesk_server-linux-${arch}.zip" crossdesk_server admin)
+            cp updater/{crossdesk-update,install-linux}.py docker/generate_certs.sh "$stage/"
+            (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/dist/crossdesk_server-linux-${arch}.zip" .)
           done
           sed \
             "s|^CROSSDESK_IMAGE=.*|CROSSDESK_IMAGE=${CROSSDESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}|" \
             .env.example > dist/env.example
           grep -F "CROSSDESK_IMAGE=${CROSSDESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}" dist/env.example
+          (cd dist && zip -q crossdesk-compose.zip compose.yaml compose.update.yaml env.example install-linux.py crossdesk-update.py)
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -383,6 +392,7 @@ jobs:
             dist/crossdesk_server-linux-arm64.zip
             dist/crossdesk-update.py
             dist/compose.update.yaml
+            dist/crossdesk-compose.zip
             dist/compose.yaml
             dist/env.example
             dist/docker-image.json

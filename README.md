@@ -2,14 +2,14 @@
 
 为 [CrossDesk](https://github.com/kunkundi/crossdesk) 提供设备注册、在线状态、远程会话信令与临时 TURN 凭据，内置 Web 管理后台。信令使用 WSS，设备资料、在线状态与活动会话使用 SQLite 持久化。
 
-[English](README_EN.md) · [下载发布配置](https://github.com/kunkundi/crossdesk-server/releases) · [Docker 镜像](https://hub.docker.com/r/crossdesk/crossdesk-server/tags) · [客户端](https://github.com/kunkundi/crossdesk) · [Web 客户端](https://github.com/kunkundi/crossdesk-web-client)
+[English](README_EN.md) · [下载发布包](https://github.com/kunkundi/crossdesk-server/releases) · [Docker 镜像](https://hub.docker.com/r/crossdesk/crossdesk-server/tags) · [客户端](https://github.com/kunkundi/crossdesk) · [Web 客户端](https://github.com/kunkundi/crossdesk-web-client)
 
 [![Build](https://github.com/kunkundi/crossdesk-server/actions/workflows/build.yml/badge.svg)](https://github.com/kunkundi/crossdesk-server/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/kunkundi/crossdesk-server)](https://github.com/kunkundi/crossdesk-server/releases)
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[Windows x64 部署](docs/WINDOWS.md) · [Linux 无 Docker 部署](docs/NATIVE.md) · [Docker Compose 部署](#运行服务) · [连接客户端](#clients) · [管理后台](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
+[选择部署方式](#deployment) · [Docker Compose 快速部署](#运行服务) · [连接客户端](#clients) · [管理后台与升级](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
 
 ## 组件与能力
 
@@ -20,19 +20,26 @@
 | SQLite | 保存设备记录、在线状态及活动会话信息 |
 | Web 管理后台 | 在线与日活指标、客户端与会话管理，设备数据查询 / 导出 / 清理 |
 
-客户端优先尝试 P2P 直连，必要时通过 TURN 中继。[Compose](compose.yaml) 支持 Linux amd64 / arm64，镜像运行环境为 Ubuntu 22.04。[CI](.github/workflows/build.yml) 还会构建独立的 Windows x64 压缩包。
+客户端优先尝试 P2P 直连，必要时通过 TURN 中继。Compose 会一并启动 Coturn，原生部署可使用已有的 TURN 节点。
 
-## 不用 Docker 部署
+<a id="deployment"></a>
+<a id="不用-docker-部署"></a>
 
-**Windows x64** 可解压运行 `crossdesk_server.exe`，默认使用 TCP 9090。管理后台随包提供，需要中继时可另行启动 Windows 版 Coturn。[Windows 安装、证书与中继配置](docs/WINDOWS.md)
+## 选择部署方式
 
-Linux amd64 / arm64 可以直接运行发布版二进制，默认信令端口为 `9090/TCP`。按教程安装同一版本的程序和后台网页、准备证书，再用 systemd 启动。需要中继时配置 Coturn，已有 Nginx 可通过域名和 443 转发信令。[完整安装与验证步骤](docs/NATIVE.md)
+程序、后台页面和配置文件应取自同一版本。自 `v1.1.48` 起，使用下表中的官方安装包部署时会同时启用升级程序。已有 `v1.1.47` 部署可单独启用后台升级。[下载 v1.1.48](https://github.com/kunkundi/crossdesk-server/releases/tag/v1.1.48) · [已有部署启用升级](#admin)
+
+| 环境 | 默认信令端口 | v1.1.48 官方安装包 | v1.1.47 |
+| --- | --- | --- | --- |
+| Docker Compose · Linux amd64 / arm64 | 9099/TCP | 解压 `crossdesk-compose.zip`。[启动步骤](#运行服务) | 下载 `compose.yaml` 和 `env.example`。[v1.1.47 指南](https://github.com/kunkundi/crossdesk-server/blob/v1.1.47/docs/DEPLOYMENT.md) |
+| Linux 原生 · amd64 / arm64 | 9090/TCP | 解压对应架构的 ZIP，准备服务账户和证书后运行 `sudo python3 install-linux.py systemd`。[Linux 指南](docs/NATIVE.md) | 安装对应架构的程序与后台页面，配置 systemd。[v1.1.47 指南](https://github.com/kunkundi/crossdesk-server/blob/v1.1.47/docs/NATIVE.md) |
+| Windows 原生 · x64 | 9090/TCP | 解压完整 ZIP，准备证书后运行 `.\Start-CrossDesk.exe 9090`。[Windows 指南](docs/WINDOWS.md) | 解压 Windows ZIP，准备证书后运行 `.\crossdesk_server.exe 9090`。[v1.1.47 指南](https://github.com/kunkundi/crossdesk-server/blob/v1.1.47/docs/WINDOWS.md) |
 
 <a id="运行服务"></a>
 
 ## 使用 Docker Compose 快速部署
 
-准备安装了 Docker Engine 与 Compose 插件的 **Linux amd64 / arm64** 服务器，部署使用 host 网络。从**同一 [Release](https://github.com/kunkundi/crossdesk-server/releases)** 下载 `compose.yaml` 和 `env.example` 到独立部署目录，执行：
+在装有 Docker Engine 和 Compose 插件的 Linux 宿主机上，将下载的文件放入独立的部署目录。使用整包安装器时还需 systemd 和 Python 3.8+，该目录应仅允许受信任的宿主机管理员写入。首次部署时，在该目录创建配置并生成两个密钥。
 
 ```sh
 cp env.example .env
@@ -40,7 +47,14 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-启动前编辑 `.env`：保留对应发布版本的固定镜像 tag，`EXTERNAL_IP` 填公网 IP，`INTERNAL_IP` 填 Coturn 能绑定的本机地址。将上面两次生成的不同密钥分别填入 `COTURN_AUTH_SECRET` 和 `COTURN_STATELESS_NONCE_SECRET`。源码仓库的文件名是 [`.env.example`](.env.example)，默认镜像为 `latest`，使用时需自行选择固定 tag。
+启动前编辑 `.env`。已有部署沿用现有配置和密钥。
+
+| 配置项 | 填写内容 |
+| --- | --- |
+| `CROSSDESK_IMAGE` | 保留发布配置中的固定版本标签。从源码部署时，将仓库示例中的 `latest` 改为目标版本。[源码配置示例](.env.example) |
+| `EXTERNAL_IP`、`INTERNAL_IP` | 分别填写客户端可达的公网 IP 和 Coturn 可以绑定的本机 IP。 |
+| `COTURN_AUTH_SECRET`、`COTURN_STATELESS_NONCE_SECRET` | 将上面生成的两个不同密钥分别填入。 |
+| `ADMIN_USERNAME`、`ADMIN_PASSWORD` | 需要管理后台时同时设置，首次启动后即可登录。 |
 
 按配置同时放通防火墙与云安全组：
 
@@ -50,16 +64,21 @@ openssl rand -hex 32
 | `3478` | TCP / UDP | STUN / TURN |
 | `50000`–`60000` | UDP | TURN 中继 |
 
-在配置目录执行：
+**使用 v1.1.48 Compose 整包**，在解压目录执行以下命令。安装器会启动 Compose 服务，并将宿主机升级程序设为开机启动。
+
+```sh
+sudo python3 install-linux.py compose
+```
+
+**使用 v1.1.47 独立配置文件**，在部署目录执行以下命令。
 
 ```sh
 sudo docker compose config -q
 sudo docker compose pull
 sudo docker compose up -d --no-build
-sudo docker compose ps
 ```
 
-首次启动生成证书与数据库，随后按下文完成**证书信任与客户端配置**。Compose 健康检查仅检查证书文件，仍需验证 HTTPS 与真实远控连接。Compose 默认端口为 `9099`，独立二进制默认端口为 `9090`。
+启动后运行 `sudo docker compose ps` 查看容器状态。首次部署会创建数据库，并在缺少证书时生成 IP 证书。完成客户端证书信任后，用 HTTPS 状态接口和一次实际远控连接验证部署。[连接客户端](#clients) · [检查服务状态](#stats)
 
 [完整部署指南](docs/DEPLOYMENT.md) · [自定义 ICE / TURN 节点](docs/DEPLOYMENT.md#ice)
 
@@ -68,7 +87,7 @@ sudo docker compose ps
 
 ## 证书与客户端
 
-自动生成的证书只覆盖 `EXTERNAL_IP`。将本次部署的 `${CROSSDESK_DATA_DIR}/certs/api.crossdesk.cn_root.crt` 导入各客户端信任库；使用域名时需提供匹配的证书链和私钥。修改 `.env` 的 IP 不会重新生成已有证书。
+Compose 自动生成的证书适用于 `EXTERNAL_IP`。将本次部署的 `${CROSSDESK_DATA_DIR}/certs/api.crossdesk.cn_root.crt` 导入各客户端信任库。使用域名时需提供匹配的证书链和私钥。修改 `.env` 中的 IP 后，Compose 会继续使用已有证书。
 
 桌面端打开 **设置 → 常规 → 自建服务配置**，填写主机和信令端口，确认返回后勾选启用并**保存**；两端必须使用同一服务器，TURN 地址由服务端下发。Web 的 WSS 地址与浏览器证书信任见 [Web 部署指南](https://github.com/kunkundi/crossdesk-web-client/blob/HEAD/docs/DEPLOYMENT.md#configuration)。
 
@@ -78,13 +97,19 @@ sudo docker compose ps
 
 ## 后台管理
 
-在 `.env` 中**同时设置** `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，执行 `sudo docker compose up -d --no-build` 重新创建容器，然后打开 `https://你的服务器:9099/admin`。可选用[独立管理端口](docs/ADMIN.md#separate-port)，使信令连接满额时仍能登录后台。
+配置管理员账号后，打开 `https://你的服务器:信令端口/admin`。默认端口为 Compose 的 `9099` 或原生部署的 `9090`。已运行的 Compose 实例修改账号后，执行 `sudo docker compose up -d --no-deps --no-build crossdesk-server` 使其生效。也可为后台配置独立监听端口。[独立管理端口](docs/ADMIN.md#separate-port)
+
+升级程序就绪后，在 **关于 → 版本升级** 检查更新，输入管理员密码并确认安装。程序会备份数据库，切换版本时会短暂中断信令连接。使用 `v1.1.47` 部署且尚未启用此功能时，按指南使用该版本补发的 `crossdesk-update-release.py`。[v1.1.47 发布页](https://github.com/kunkundi/crossdesk-server/releases/tag/v1.1.47) · [升级配置与恢复](docs/UPDATES.md)
 
 | 页面 | 用途 |
 | --- | --- |
-| 运行概览 | 电脑 / 移动端 / Web 在线数、控制端日活、活动会话、筛选与断开会话 |
+| 运行概览 | 电脑、移动端、Web 和 CLI 在线数，控制端日活，筛选客户端及断开活动会话 |
+| 服务器资源 | CPU、内存、网络流量和信令连接容量 |
 | 数据管理 | 精确查询设备、导出 JSON 摘要、复核管理员密码后清理数据 |
-| 关于 | 服务端版本、[后台版本升级](docs/UPDATES.md)、许可证和项目链接 |
+| 风控管理 | 查看和管理密码认证限制 |
+| 公告管理 | 编辑、发布和重新发布客户端公告 |
+| 设置 | 刷新偏好、接入限额、认证队列、ICE/TURN 和后台会话 |
+| 关于 | 查看运行版本、检查并安装更新、查看许可证和项目链接 |
 
 统计口径、恢复逻辑、登录限制和数据操作范围见 [后台管理指南](docs/ADMIN.md)。断开远控会话不会让设备本身离线。
 
@@ -92,7 +117,7 @@ sudo docker compose ps
 
 ## 检查服务状态
 
-替换示例 IP，并使用本次部署的根证书；自定义数据目录时同步调整路径：
+以下示例使用 Compose 的默认端口和数据目录。请按实际部署替换 IP、端口和根证书路径。
 
 ```sh
 curl --fail --cacert /var/lib/crossdesk/certs/api.crossdesk.cn_root.crt \
@@ -105,7 +130,7 @@ curl --fail --cacert /var/lib/crossdesk/certs/api.crossdesk.cn_root.crt \
 
 ## 日常维护
 
-- 持久化数据与日志目录，默认 `/var/lib/crossdesk` 和 `/var/log/crossdesk`。应用日志写入文件，Compose 容器日志已关闭。
+- Linux 默认数据与日志目录分别为 `/var/lib/crossdesk` 和 `/var/log/crossdesk`。Windows 的数据库与日志分别在安装目录的 `db` 和 `logs` 下。Compose 应用日志写入挂载目录。
 - 升级前备份 `.env`、`compose.yaml`、证书与数据库。密码验证成功后会升级旧摘要，旧服务端无法验证升级后的记录，回滚需使用升级前备份。
 - 按部署规模核对留存与容量。默认日志保留 185 天、离线设备 180 天后清理、信令连接上限 8,192；这些是配置默认值，不是吞吐保证。
 

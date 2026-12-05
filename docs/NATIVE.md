@@ -8,26 +8,20 @@
 
 ## 1. 安装同一版本的程序和网页文件
 
-以下是**全新安装**步骤。在服务器上运行 `sudo -i`，后续命令在同一个 root Bash 会话中执行。先到[发布页](https://github.com/kunkundi/crossdesk-server/releases)选择版本。示例的两个下载地址共用同一个 `TAG`。源码包提供证书脚本和管理后台静态文件，整个过程无需编译。
+全新安装时运行 `sudo -i`，后续命令使用同一个 root Bash 会话。在发布页选择 Linux ZIP 包含 `install-linux.py` 的版本，将 `TAG` 设为该发布标签。
 
 ```bash
 set -e
 apt-get update
-apt-get install -y ca-certificates curl openssl libsqlite3-0 libstdc++6
-TAG=v1.1.44
+apt-get install -y ca-certificates curl unzip python3 openssl libsqlite3-0 libstdc++6
+read -rp 'Release tag (vX.Y.Z): ' TAG
 ARCH=$(dpkg --print-architecture)
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported architecture: $ARCH"; exit 1 ;; esac
 WORK=$(mktemp -d)
 cd "$WORK"
-curl -fL --retry 3 -o crossdesk_server \
-  "https://github.com/kunkundi/crossdesk-server/releases/download/$TAG/crossdesk_server-linux-$ARCH"
-curl -fL --retry 3 -o source.tgz \
-  "https://codeload.github.com/kunkundi/crossdesk-server/tar.gz/refs/tags/$TAG"
-mkdir source
-tar xzf source.tgz -C source --strip-components=1
-install -m 0755 crossdesk_server /usr/local/bin/crossdesk_server
-install -d -m 0755 /usr/share/crossdesk/admin
-install -m 0644 source/src/admin/web/* /usr/share/crossdesk/admin/
+curl -fL --retry 3 -o server.zip \
+  "https://github.com/kunkundi/crossdesk-server/releases/download/$TAG/crossdesk_server-linux-$ARCH.zip"
+unzip -q server.zip
 ```
 
 ## 2. 创建运行账户并配置证书
@@ -52,7 +46,7 @@ chmod 0600 /etc/crossdesk/server.env
 
 ```bash
 PUBLIC_IP=203.0.113.10
-bash "$WORK/source/docker/generate_certs.sh" "$PUBLIC_IP" "$WORK/certs"
+bash "$WORK/generate_certs.sh" "$PUBLIC_IP" "$WORK/certs"
 install -o root -g crossdesk -m 0640 "$WORK/certs/api.crossdesk.cn.key" "$CERT_DIR/"
 install -m 0644 "$WORK/certs/"*.crt "$CERT_DIR/"
 ```
@@ -69,27 +63,8 @@ install -o root -g crossdesk -m 0640 /etc/letsencrypt/live/desk.example.com/priv
 如需管理后台，用 `editor /etc/crossdesk/server.env` 添加 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，每行写一项 `变量名=值`，使用自己的密码。留空时后台管理功能关闭。systemd 会从该文件读取配置。独立程序从命令行参数读取监听端口，下面使用默认的 `9090`。可在同一环境文件设置 `CROSSDESK_ADMIN_PORT=9100` 启用[独立管理端口](ADMIN.md#separate-port)。
 
 ```bash
-cat >/etc/systemd/system/crossdesk-server.service <<'EOF'
-[Unit]
-Description=CrossDesk signaling server
-After=network.target
-
-[Service]
-User=crossdesk
-Group=crossdesk
-EnvironmentFile=/etc/crossdesk/server.env
-ExecStart=/usr/local/bin/crossdesk_server 9090
-Restart=on-failure
-RestartSec=3
-LimitNOFILE=32768
-UMask=0027
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl enable --now crossdesk-server
-systemctl is-active crossdesk-server
+python3 "$WORK/install-linux.py" systemd --port 9090
+systemctl is-active crossdesk-server crossdesk-updater
 ```
 
 正常输出为 `active`。首次启动时监听端口可能稍晚就绪，下面的检查会短暂重试。用 IP 证书时，下面的命令通过回环地址检查本机服务，同时按证书中的实际 IP 验证 TLS。成功后 `/stats` 返回含 `online_device_count` 的 JSON。

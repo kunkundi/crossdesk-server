@@ -4,7 +4,21 @@
 
 在「关于 → 版本升级」中点击「检查更新」，查看目标版本，输入管理员密码并确认安装。下载在服务运行期间进行。切换版本时信令会中断，浏览器重新连接后需要再次登录。升级程序通过本机信令端口的 HTTPS `/stats` 核对运行版本。可以关闭浏览器，稍后重新登录查看结果。
 
-首次使用需先按现有部署方式安装带有此功能的**正式版本及配套后台页面**，再按下文启用宿主机程序。升级目标来自项目 GitHub Releases 的最新稳定 `vX.Y.Z`。Linux 和 Windows 原生部署会校验发布包的 SHA-256 并安装同版本的程序和页面。Coturn 单独维护。
+升级目标来自项目 GitHub Releases 的最新稳定 `vX.Y.Z`。Linux 和 Windows 原生部署会校验发布包的 SHA-256 并安装同版本的程序和页面。Coturn 单独维护。
+
+### 标准部署
+
+| 发布包 | 完成证书或环境配置后的启动命令 | 升级程序 |
+| --- | --- | --- |
+| [Docker Compose](DEPLOYMENT.md) 的 `crossdesk-compose.zip` | `sudo python3 install-linux.py compose` | 在宿主机注册 systemd 服务，由 Docker 使用已有镜像仓库或加速器拉取镜像 |
+| [Linux 原生](NATIVE.md) ZIP | `sudo python3 install-linux.py systemd --port 9090` | 注册信令和升级两个 systemd 服务 |
+| [Windows x64](WINDOWS.md) ZIP | `.\Start-CrossDesk.exe 9090` | 启动器使用内置运行时管理信令进程和升级，计划任务也可直接使用此入口 |
+
+Linux 安装器使用实际数据目录里的证书核实本机信令端口。Windows 的备份和事务记录位于安装目录的 `updater-state`。在后台启用管理员登录后即可检查和确认升级。
+
+### 已有部署
+
+已启用升级服务的实例继续使用原服务。较早 Release（包括 `v1.1.47`）使用下方的手动配置。已有标准路径的 Linux 原生服务可用新包的安装器接入，端口填写现有信令端口；已有 Compose 项目需保留原来的 `.env`、数据挂载和覆盖文件，并按下文为旧基础配置加入 `compose.update.yaml`。Windows 从旧启动方式迁移时先停止原信令和旧升级任务，再在同一安装目录使用新包的启动器，保留原证书、数据库、端口和账户。
 
 从 `v1.1.47` 起，GitHub Release 附带 `docker-image.json`，记录官方 Docker Hub 镜像在各平台的 SHA-256 摘要。Compose 升级程序校验附件的大小和 SHA-256，再核对镜像仓库、版本和部署平台。安装前会重新校验，并按确认的摘要拉取镜像。Docker 可使用宿主机已有的镜像加速配置。`.env` 中的 `CROSSDESK_IMAGE` 将固定为 `仓库:版本@sha256:摘要`。更早的目标版本仍通过 Docker Hub API 查询。
 
@@ -82,11 +96,13 @@ python.exe C:\ProgramData\CrossDeskUpdater\crossdesk-update.py windows --deploym
 
 Install a release that includes the update API and its matching admin assets first. In **About → Server update**, check the latest stable release, enter the administrator password and confirm the restart. Sign in again after the service returns to see the verified result.
 
+With the bundled installers, prepare the deployment configuration and run `sudo python3 install-linux.py compose` for [Compose](DEPLOYMENT_EN.md) or `sudo python3 install-linux.py systemd --port 9090` for [native Linux](NATIVE_EN.md). Both install and enable the host updater. On [Windows](WINDOWS_EN.md), run `Start-CrossDesk.exe 9090` in the extracted directory. The launcher includes its runtime, supervises signaling and stores recovery data in `updater-state`. Use the same launcher for scheduled startup. Stop any old signaling process and updater task before migrating.
+
 Starting with `v1.1.47`, each GitHub Release includes `docker-image.json` with the official Docker Hub image digests by platform. The Compose worker verifies the asset size and SHA-256, checks the repository, tag and platform, and repeats the checks before installation. Docker pulls the verified platform manifest through its configured registry or mirror. The worker pins `CROSSDESK_IMAGE` as `repository:tag@sha256:digest`. Earlier target releases use the Docker Hub API.
 
 For `v1.1.47`, download the supplemental `crossdesk-update-release.py` asset and install it at the worker path shown above. Restart the worker after replacing it.
 
-Use Python 3.8+ and the `crossdesk-update.py` asset from the installed release. Use one persistent worker per instance. The commands and systemd unit above use the documented deployment paths. Set `--tls-name` to a name or IP on the signaling certificate, `--port` to the signaling port, and `--ca-file` to the private CA if applicable. The worker verifies the local HTTPS endpoint over loopback.
+For older packages or a custom installation, use Python 3.8+ and the matching updater asset. Keep one worker per instance. The example unit above uses the documented deployment paths. Set `--tls-name` to a name or IP on the signaling certificate, `--port` to the signaling port, and `--ca-file` to the private CA if applicable. The worker verifies the local HTTPS endpoint over loopback.
 
 - **Compose** — add the release’s `compose.update.yaml` to the project’s `COMPOSE_FILE` in `.env`, pin the running official image tag, create the host control directories as shown above and recreate the signaling service. Run the worker in `compose` mode with the project directory. Keep local Compose changes in override files. If the base changed both locally and upstream, move customizations into an override and use the target release’s base file before retrying.
 - **Linux systemd** — use the paths in the [native deployment guide](NATIVE_EN.md), grant the `crossdesk` group write access to the requests directory and set `CROSSDESK_UPDATE_DIR=/var/lib/crossdesk-updater/control` in the signaling environment. Run the example unit with mode `systemd` and the native signaling port.

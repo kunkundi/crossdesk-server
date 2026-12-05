@@ -8,26 +8,20 @@ The release provides Linux amd64 and arm64 binaries. Windows x64 has a separate 
 
 ## 1. Install matching server and dashboard files
 
-These commands are for a **fresh installation**. Run `sudo -i` on the server and run the following commands in the same root Bash session. Choose a tag from the [release page](https://github.com/kunkundi/crossdesk-server/releases). The binary and source archive use the same `TAG`. The archive supplies the certificate helper and dashboard files. No compiler is required.
+For a fresh installation, run `sudo -i` and continue in the same root shell. Choose a release whose Linux ZIP includes `install-linux.py`. Set `TAG` to that release tag.
 
 ```bash
 set -e
 apt-get update
-apt-get install -y ca-certificates curl openssl libsqlite3-0 libstdc++6
-TAG=v1.1.44
+apt-get install -y ca-certificates curl unzip python3 openssl libsqlite3-0 libstdc++6
+read -rp 'Release tag (vX.Y.Z): ' TAG
 ARCH=$(dpkg --print-architecture)
 case "$ARCH" in amd64|arm64) ;; *) echo "Unsupported architecture: $ARCH"; exit 1 ;; esac
 WORK=$(mktemp -d)
 cd "$WORK"
-curl -fL --retry 3 -o crossdesk_server \
-  "https://github.com/kunkundi/crossdesk-server/releases/download/$TAG/crossdesk_server-linux-$ARCH"
-curl -fL --retry 3 -o source.tgz \
-  "https://codeload.github.com/kunkundi/crossdesk-server/tar.gz/refs/tags/$TAG"
-mkdir source
-tar xzf source.tgz -C source --strip-components=1
-install -m 0755 crossdesk_server /usr/local/bin/crossdesk_server
-install -d -m 0755 /usr/share/crossdesk/admin
-install -m 0644 source/src/admin/web/* /usr/share/crossdesk/admin/
+curl -fL --retry 3 -o server.zip \
+  "https://github.com/kunkundi/crossdesk-server/releases/download/$TAG/crossdesk_server-linux-$ARCH.zip"
+unzip -q server.zip
 ```
 
 ## 2. Create the service account and install certificates
@@ -52,7 +46,7 @@ Choose one certificate option below. Keep the existing certificates and key when
 
 ```bash
 PUBLIC_IP=203.0.113.10
-bash "$WORK/source/docker/generate_certs.sh" "$PUBLIC_IP" "$WORK/certs"
+bash "$WORK/generate_certs.sh" "$PUBLIC_IP" "$WORK/certs"
 install -o root -g crossdesk -m 0640 "$WORK/certs/api.crossdesk.cn.key" "$CERT_DIR/"
 install -m 0644 "$WORK/certs/"*.crt "$CERT_DIR/"
 ```
@@ -71,27 +65,8 @@ To enable the admin dashboard, open `editor /etc/crossdesk/server.env` and set b
 You can set `CROSSDESK_ADMIN_PORT=9100` in the same environment file to enable a [separate admin listener](ADMIN_EN.md#separate-port).
 
 ```bash
-cat >/etc/systemd/system/crossdesk-server.service <<'EOF'
-[Unit]
-Description=CrossDesk signaling server
-After=network.target
-
-[Service]
-User=crossdesk
-Group=crossdesk
-EnvironmentFile=/etc/crossdesk/server.env
-ExecStart=/usr/local/bin/crossdesk_server 9090
-Restart=on-failure
-RestartSec=3
-LimitNOFILE=32768
-UMask=0027
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl enable --now crossdesk-server
-systemctl is-active crossdesk-server
+python3 "$WORK/install-linux.py" systemd --port 9090
+systemctl is-active crossdesk-server crossdesk-updater
 ```
 
 The expected output is `active`. The check below retries briefly while the listener starts. For an IP certificate, the following check connects over loopback and verifies TLS against the actual IP on the certificate. A successful `/stats` response contains the JSON field `online_device_count`.

@@ -10,7 +10,7 @@
 
 在已安装 **Docker Engine 和 Compose 插件**的 Linux 服务器上操作，先确认 `docker compose version` 可用。Compose 使用主机网络；`INTERNAL_IP` 必须是宿主机实际可绑定的地址。
 
-从同一个 [GitHub Release](https://github.com/kunkundi/crossdesk-server/releases) 下载 **`compose.yaml`** 和 **`env.example`**，放在单独的部署目录中。在该目录执行：
+准备带 systemd、Python 3.8+、Docker Engine 和 Compose 的 Linux amd64／arm64 宿主机。从[发布页](https://github.com/kunkundi/crossdesk-server/releases)下载 `crossdesk-compose.zip`，解压到仅受信任的宿主机管理员可写的部署目录。全新安装时执行以下命令。
 
 ```bash
 cp env.example .env
@@ -61,11 +61,10 @@ openssl rand -hex 32
 保存 `.env` 后执行：
 
 ```bash
-sudo docker compose config -q
-sudo docker compose pull
-sudo docker compose up -d --no-build
-sudo docker compose ps
+sudo python3 install-linux.py compose
 ```
+
+这条命令启动 Compose 服务，并将宿主机升级程序设为开机启动。登录管理后台后，在「关于 → 版本升级」中检查版本并确认安装。
 
 `crossdesk_server` 会首次生成证书并创建数据库；`crossdesk_coturn` 等待证书文件就绪后启动。Compose 的健康检查只确认密钥和证书文件存在，还需通过下文的状态接口及实际客户端连接验证服务。
 

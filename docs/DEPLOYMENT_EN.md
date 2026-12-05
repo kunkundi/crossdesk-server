@@ -10,7 +10,7 @@
 
 Use a Linux server with **Docker Engine and the Compose plugin** installed, and confirm that `docker compose version` works. Compose uses host networking; `INTERNAL_IP` must be an address the host can bind.
 
-Download **`compose.yaml`** and **`env.example`** from the same [GitHub Release](https://github.com/kunkundi/crossdesk-server/releases) into a dedicated deployment directory. Run there:
+On a Linux amd64/arm64 systemd host with Python 3.8+, Docker Engine and Compose, extract `crossdesk-compose.zip` from the [Release](https://github.com/kunkundi/crossdesk-server/releases) to a dedicated directory writable only by trusted host administrators. For a new installation, run:
 
 ```bash
 cp env.example .env
@@ -61,11 +61,10 @@ Allow these ports through the host firewall and cloud security group:
 After saving `.env`, run:
 
 ```bash
-sudo docker compose config -q
-sudo docker compose pull
-sudo docker compose up -d --no-build
-sudo docker compose ps
+sudo python3 install-linux.py compose
 ```
+
+This starts the Compose stack and enables the host updater at boot. Once signed in, use **About → Server update** to check for a release and confirm installation.
 
 `crossdesk_server` creates its certificate and database on first startup; `crossdesk_coturn` waits for the certificate files. The Compose health check only verifies that the key/certificate files exist. Also verify the status API below and an actual client connection.
 

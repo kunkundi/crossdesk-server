@@ -10,6 +10,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -212,12 +213,15 @@ class Deployment:
         self.task = args.task
         self.port = args.port or (9099 if self.mode == "compose" else 9090)
         self.tls_name = args.tls_name
+        self.cert_dir = args.cert_dir
+        self.ca_file = args.ca_file
         self.tls = ssl.create_default_context(cafile=str(args.ca_file) if args.ca_file else None)
         if args.ca_file:
             # Older CrossDesk private CAs omitted keyUsage. Still require a valid
             # chain to the explicitly supplied CA and a matching certificate name.
             self.tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
-        if self.mode == "windows":
+        self.child = None
+        if self.mode in ("windows", "portable"):
             self.binary = self.directory / "crossdesk_server.exe"
             self.web = self.directory / "admin"
             self.db = self.directory / "db"
@@ -230,8 +234,23 @@ class Deployment:
 
     def running(self):
         # Verify the local signaling listener even if its certificate names a public IP.
+        context = self.tls
+        if self.cert_dir:
+            # Trust the OS or the deployment CA and match the exact installed leaf.
+            # Reload on every check so certificate renewal needs no worker restart.
+            context = ssl.create_default_context(cafile=str(self.ca_file) if self.ca_file else None)
+            ca = self.cert_dir / "api.crossdesk.cn_root.crt"
+            if ca.is_file():
+                context.load_verify_locations(cafile=str(ca))
+                context.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
+            pem = (self.cert_dir / "api.crossdesk.cn_bundle.crt").read_text(encoding="ascii")
+            leaf, end, _ = pem.partition("-----END CERTIFICATE-----")
+            expected = ssl.PEM_cert_to_DER_cert(leaf + end)
+            context.check_hostname = False
         with socket.create_connection(("127.0.0.1", self.port), timeout=3) as raw:
-            with self.tls.wrap_socket(raw, server_hostname=self.tls_name) as conn:
+            with context.wrap_socket(raw, server_hostname=self.tls_name) as conn:
+                if self.cert_dir and not secrets.compare_digest(conn.getpeercert(binary_form=True), expected):
+                    raise ValueError("Loopback listener certificate differs from the deployment certificate")
                 conn.sendall(b"GET /stats HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n")
                 with http.client.HTTPResponse(conn) as response:
                     response.begin()
@@ -311,7 +330,7 @@ class Deployment:
             run(["docker", "pull", "--platform", image["platform"], target_ref])
             return
         arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
-        suffix = "windows-x64" if self.mode == "windows" else "linux-" + arch[platform.machine().lower()]
+        suffix = "windows-x64" if os.name == "nt" else "linux-" + arch[platform.machine().lower()]
         download(release, "crossdesk_server-" + suffix + ".zip", stage / "package.zip")
         unpack(stage / "package.zip", stage, self.binary.name)
 
@@ -320,6 +339,8 @@ class Deployment:
             self.compose("stop", "crossdesk-server")
         elif self.mode == "systemd":
             run(["systemctl", "stop", "crossdesk-server.service"])
+        elif self.mode == "portable":
+            self.stop_child()
         else:
             run(["schtasks.exe", "/End", "/TN", self.task])
         # Windows Task Scheduler may acknowledge the stop before the process exits.
@@ -337,8 +358,25 @@ class Deployment:
             self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", "crossdesk-server")
         elif self.mode == "systemd":
             run(["systemctl", "start", "crossdesk-server.service"])
+        elif self.mode == "portable":
+            if self.child is None or self.child.poll() is not None:
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    if probe.connect_ex(("127.0.0.1", self.port)) == 0:
+                        raise RuntimeError("Stop the existing signaling process before starting this launcher")
+                self.child = subprocess.Popen([str(self.binary), str(self.port)], cwd=self.directory,
+                                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
         else:
             run(["schtasks.exe", "/Run", "/TN", self.task])
+
+    def stop_child(self):
+        if self.child is not None and self.child.poll() is None:
+            try:
+                self.child.send_signal(signal.CTRL_BREAK_EVENT)
+                self.child.wait(timeout=20)
+            except (OSError, subprocess.TimeoutExpired):
+                self.child.terminate()
+                self.child.wait(timeout=10)
 
     def files(self):
         if self.mode == "compose":
@@ -520,7 +558,13 @@ class Worker:
             self.publish(phase, saved.get("current", ""), saved.get("target", ""))
         if self.journal.exists():
             self.resume()
+        elif self.deploy.mode == "portable":
+            self.deploy.start()
         while True:
+            if self.deploy.mode == "portable" and self.deploy.child is not None:
+                result = self.deploy.child.poll()
+                if result is not None:
+                    return result
             ticket = self.status["ticket"]
             actions = ("install", "check") if self.status["phase"] == "available" else ("check",)
             for action in actions:
@@ -541,15 +585,27 @@ class Worker:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["compose", "systemd", "windows"])
+    parser.add_argument("mode", choices=["compose", "systemd", "windows", "portable"])
     parser.add_argument("--deployment", type=Path, default=Path.cwd(), help="Compose or Windows install directory")
     parser.add_argument("--state-dir", required=True, type=Path, help="Private persistent updater directory")
-    parser.add_argument("--tls-name", required=True, help="DNS name or IP on the signaling certificate")
+    identity = parser.add_mutually_exclusive_group(required=True)
+    identity.add_argument("--tls-name", help="DNS name or IP on the signaling certificate")
+    identity.add_argument("--cert-dir", type=Path, help="Verify the loopback listener against this deployment's certificate")
     parser.add_argument("--ca-file", type=Path, help="Local root CA for self-signed deployments")
     parser.add_argument("--port", type=int, help="Local signaling port (Compose 9099, native 9090)")
     parser.add_argument("--task", default="CrossDesk Server", help="Windows scheduled task running the server exe")
-    args = parser.parse_args()
-    if (args.mode == "windows") != (os.name == "nt"):
+    argv = sys.argv[1:]
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        launcher = argparse.ArgumentParser(description="Start CrossDesk Server with dashboard updates enabled.")
+        launcher.add_argument("port", type=int, nargs="?", default=9090, help="signaling port (default: 9090)")
+        port = launcher.parse_args(argv).port
+        directory = Path(sys.executable).resolve().parent
+        argv = ["portable", "--deployment", str(directory), "--state-dir", str(directory / "updater-state"),
+                "--cert-dir", str(directory / "certs"), "--port", str(port)]
+    args = parser.parse_args(argv)
+    if not 1 <= (args.port if args.port is not None else 9090) <= 65535:
+        parser.error("Port must be between 1 and 65535")
+    if (args.mode in ("windows", "portable")) != (os.name == "nt"):
         parser.error("Choose a deployment mode for this operating system")
     root = args.state_dir.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -562,13 +618,32 @@ def main():
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         worker = Worker(Deployment(args), root)
+        if args.mode == "portable":
+            # Windows also closes the job if the launcher crashes or its scheduled task is ended.
+            import win32api
+            import win32job
+            job = win32job.CreateJobObject(None, None)
+            info_class = win32job.JobObjectExtendedLimitInformation
+            limits = win32job.QueryInformationJobObject(job, info_class)
+            limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            win32job.SetInformationJobObject(job, info_class, limits)
+            win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+            job.Detach()  # The OS must close this handle at process exit, after Python returns its exit code.
+            os.environ["CROSSDESK_UPDATE_DIR"] = str(worker.control)
         def heartbeat():
             while True:
                 (worker.control / "heartbeat").touch()
                 time.sleep(5)
         threading.Thread(target=heartbeat, daemon=True).start()
-        worker.serve()
+        try:
+            return worker.serve()
+        except KeyboardInterrupt:
+            if args.mode != "portable":
+                raise
+        finally:
+            if args.mode == "portable":
+                worker.deploy.stop_child()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

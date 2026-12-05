@@ -2,7 +2,7 @@
 
 [English](WINDOWS_EN.md)
 
-Windows 包含 WSS 信令、HTTPS 状态接口和管理后台。两端可以直连时只需运行 `crossdesk_server.exe`。需要中继时，可以在同一台 Windows 主机上运行原生 Coturn，也可以使用已有的 TURN 节点。
+Windows 包含 WSS 信令、HTTPS 状态接口和管理后台。两端可以直连时运行 `Start-CrossDesk.exe`。需要中继时，可以在同一台 Windows 主机上运行原生 Coturn，也可以使用已有的 TURN 节点。
 
 本次在 Windows 11 x64 上验证。旧版 Windows Server 的最低兼容版本仍需在对应系统上确认。
 
@@ -36,8 +36,17 @@ if ($LASTEXITCODE) { throw 'Certificate generation failed' }
 
 ## 2. 启动并验证信令
 
+发布包内的启动器使用当前账户和环境变量运行信令与升级程序。保留安装目录中的 `Start-CrossDesk.exe` 和 `updater-runtime`。配置管理员账号后，可在后台「关于 → 版本升级」检查并确认安装。
+
+要启用后台，启动前在相同 PowerShell 窗口设置以下变量，启动后访问 `https://你的主机:9090/admin`。服务直接读取进程环境变量。如需[独立管理端口](ADMIN.md#separate-port)，可在启动前额外设置 `$env:CROSSDESK_ADMIN_PORT = '9100'`，默认仅监听回环地址。
+
 ```powershell
-.\crossdesk_server.exe 9090
+$env:ADMIN_USERNAME = 'admin'
+$env:ADMIN_PASSWORD = ([PSCredential]::new('admin', (Read-Host 'Admin password' -AsSecureString))).GetNetworkCredential().Password
+```
+
+```powershell
+.\Start-CrossDesk.exe 9090
 ```
 
 默认端口为 TCP 9090。程序总是在 exe 所在目录读取 `certs\` 和 `admin\`，并创建 `db\crossdesk-server.db` 和 `logs\`。保留这个窗口，用 Ctrl+C 正常停止。在另一个 PowerShell 窗口检查服务。以下 IP 证书示例使用 curl 的地址映射在本机验证 TLS，换成自己的证书 IP。生成的私有 CA 未提供吊销服务，示例允许 Schannel 在吊销信息不可用时继续，同时仍校验证书链和地址。
@@ -49,13 +58,6 @@ curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert 
 ```
 
 使用受信任的域名证书时，可直接打开 `https://你的域名:9090/stats`。成功时返回包含 `online_device_count` 的 JSON。为需要访问的客户端放通 Windows 防火墙和云安全组的 TCP 9090。在控制端、被控端的 **设置 → 常规 → 自建服务配置** 中填写相同主机及端口，启用并保存。
-
-要启用后台，启动前在相同 PowerShell 窗口设置以下变量，启动后访问 `https://你的主机:9090/admin`。服务直接读取进程环境变量。如需[独立管理端口](ADMIN.md#separate-port)，可在启动前额外设置 `$env:CROSSDESK_ADMIN_PORT = '9100'`，默认仅监听回环地址。
-
-```powershell
-$env:ADMIN_USERNAME = 'admin'
-$env:ADMIN_PASSWORD = ([PSCredential]::new('admin', (Read-Host 'Admin password' -AsSecureString))).GetNetworkCredential().Password
-```
 
 已有 Nginx 时，可以把支持 WebSocket Upgrade 的 HTTPS 上游指向此服务，客户端填写代理的域名和端口。TCP 443 可承载 WSS 和后台，中继端口见下一节。
 
@@ -85,7 +87,7 @@ $template.Replace('PUBLIC_IP', $publicIP).Replace('LOCAL_IP', $localIP).Replace(
 $env:COTURN_PUBLIC_HOST = '203.0.113.10'
 $env:COTURN_PORT = '3478'
 $env:COTURN_AUTH_SECRET = ((Select-String '^static-auth-secret=(.+)$' .\turnserver.conf).Matches[0].Groups[1].Value)
-.\crossdesk_server.exe 9090
+.\Start-CrossDesk.exe 9090
 ```
 
 防火墙、安全组和 NAT 需允许 **3478/TCP、3478/UDP 和 50000–60000/UDP** 到达 Coturn，NAT 需保留中继端口号。在无法直连的两个网络间建立远控，WebRTC 所选候选对中出现 `relay` 可确认中继生效。
@@ -94,12 +96,13 @@ $env:COTURN_AUTH_SECRET = ((Select-String '^static-auth-secret=(.+)$' .\turnserv
 
 ## 常驻、升级与源码构建
 
-- 需要开机启动时，可在 Windows 任务计划程序中用专用账户创建“系统启动时”任务，选择“无论用户是否登录都要运行”，关闭任务的运行时长限制。程序是 exe，参数是端口，起始目录填安装目录。使用中继时为 Coturn 配置单独的任务，起始目录设为配置所在目录，参数用 `-c turnserver.conf`。Coturn 4.19.2 在测试中未识别带盘符的绝对配置路径，会回退到默认配置。为运行账户配置所需的持久环境变量，或用仅该账户和管理员可读的启动脚本设置变量。交互式 PowerShell 的 `$env:` 设置仅在该进程及其子进程中有效。
+- 需要开机启动时，可在 Windows 任务计划程序中用专用账户创建“系统启动时”任务，选择“无论用户是否登录都要运行”，关闭任务的运行时长限制。程序填 `Start-CrossDesk.exe`，参数是端口，起始目录填安装目录。使用中继时为 Coturn 配置单独的任务，起始目录设为配置所在目录，参数用 `-c turnserver.conf`。Coturn 4.19.2 在测试中未识别带盘符的绝对配置路径，会回退到默认配置。为运行账户配置所需的持久环境变量，或用仅该账户和管理员可读的启动脚本设置变量。交互式 PowerShell 的 `$env:` 设置仅在该进程及其子进程中有效。
 - 升级前停止实例，备份整个 `db\`、`certs\` 和中继配置，再替换 exe 和同版本的 `admin\`。检查 `logs\`、`/stats` 和一次客户端连接。
 - 源码构建使用 Visual Studio 2022 C++ 工具链、Windows SDK、Git、Xmake 3.1.1。在仓库根目录的 PowerShell 运行以下命令。生成的压缩包位于 `build\crossdesk_server-windows-x64.zip`。
 
 ```powershell
 xmake f -p windows -a x64 -m release --runtimes=MT -y
 xmake b -y crossdesk_server
+python -m pip install pyinstaller==6.16.0 pywin32==311
 .\windows\package.ps1
 ```

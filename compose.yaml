@@ -13,6 +13,7 @@ services:
         soft: ${CROSSDESK_NOFILE:-32768}
         hard: ${CROSSDESK_NOFILE:-32768}
     environment:
+      CROSSDESK_UPDATE_DIR: /run/crossdesk-update
       EXTERNAL_IP: "${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
       CROSSDESK_MAX_CONNECTIONS: "${CROSSDESK_MAX_CONNECTIONS:-8192}"
       CROSSDESK_MAX_HANDSHAKES: "${CROSSDESK_MAX_HANDSHAKES:-128}"
@@ -43,6 +44,8 @@ services:
       ADMIN_USERNAME: "${ADMIN_USERNAME:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
     volumes:
+      - /var/lib/crossdesk-updater/control:/run/crossdesk-update:ro
+      - /var/lib/crossdesk-updater/control/requests:/run/crossdesk-update/requests:rw
       - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}:/var/lib/crossdesk"
       - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}:/var/log/crossdesk"
     healthcheck:

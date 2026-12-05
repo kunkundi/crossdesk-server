@@ -2,7 +2,7 @@
 
 [中文](WINDOWS.md)
 
-The Windows package provides WSS signaling, HTTPS stats and the admin dashboard. For direct peer connections, run `crossdesk_server.exe`. When clients need a relay, run native Coturn on the same Windows host or use an existing TURN endpoint.
+The Windows package provides WSS signaling, HTTPS stats and the admin dashboard. For direct peer connections, run `Start-CrossDesk.exe`. When clients need a relay, run native Coturn on the same Windows host or use an existing TURN endpoint.
 
 Tested on Windows 11 x64. Compatibility with older Windows Server releases requires testing on the specific version.
 
@@ -36,8 +36,17 @@ Distribute only `api.crossdesk.cn_root.crt` to clients when using the generated 
 
 ## 2. Start and verify signaling
 
+The bundled launcher starts signaling and the update worker under the current account and inherits its environment. Use **About → Server update** after configuring administrator credentials. Keep `Start-CrossDesk.exe` and `updater-runtime` in the installation directory.
+
+To enable the dashboard, set both variables below in the same PowerShell window before starting the server, then visit `https://your-host:9090/admin`. The process reads its environment directly. To use a [separate admin port](ADMIN_EN.md#separate-port), also set `$env:CROSSDESK_ADMIN_PORT = '9100'` before startup. It binds to loopback by default.
+
 ```powershell
-.\crossdesk_server.exe 9090
+$env:ADMIN_USERNAME = 'admin'
+$env:ADMIN_PASSWORD = ([PSCredential]::new('admin', (Read-Host 'Admin password' -AsSecureString))).GetNetworkCredential().Password
+```
+
+```powershell
+.\Start-CrossDesk.exe 9090
 ```
 
 The default port is TCP 9090. The process reads `certs\` and `admin\` next to the executable and creates `db\crossdesk-server.db` and `logs\` there. Keep the console open. Press Ctrl+C for an orderly shutdown. Check from another PowerShell window. The following IP-certificate example connects over loopback and verifies TLS using the IP specified in the certificate. The generated private CA has no revocation service. The example lets Schannel continue when revocation information is unavailable and still verifies the chain and IP.
@@ -49,13 +58,6 @@ curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert 
 ```
 
 For a publicly trusted hostname, open `https://your-hostname:9090/stats`. The JSON response includes `online_device_count`. Allow the signaling port through Windows Firewall and the cloud security group for the required client networks. On both clients, open **Settings → General → Self-Hosted Config**, enter the same host and port, enable the setting and save.
-
-To enable the dashboard, set both variables below in the same PowerShell window before starting the server, then visit `https://your-host:9090/admin`. The process reads its environment directly. To use a [separate admin port](ADMIN_EN.md#separate-port), also set `$env:CROSSDESK_ADMIN_PORT = '9100'` before startup. It binds to loopback by default.
-
-```powershell
-$env:ADMIN_USERNAME = 'admin'
-$env:ADMIN_PASSWORD = ([PSCredential]::new('admin', (Read-Host 'Admin password' -AsSecureString))).GetNetworkCredential().Password
-```
 
 An existing Nginx endpoint can forward HTTPS and WebSocket Upgrade requests to the server. Set both clients to the proxy hostname and port. TCP 443 can serve WSS and the dashboard. Relay traffic uses the separate ports below.
 
@@ -85,7 +87,7 @@ Leave Coturn running. In the **signaling server** window, press Ctrl+C to stop t
 $env:COTURN_PUBLIC_HOST = '203.0.113.10'
 $env:COTURN_PORT = '3478'
 $env:COTURN_AUTH_SECRET = ((Select-String '^static-auth-secret=(.+)$' .\turnserver.conf).Matches[0].Groups[1].Value)
-.\crossdesk_server.exe 9090
+.\Start-CrossDesk.exe 9090
 ```
 
 Allow **3478/TCP, 3478/UDP and 50000–60000/UDP** to reach Coturn through the firewall, cloud security group and any NAT. Preserve each relay port number when mapping it. Connect clients on networks where direct connections are unavailable. A `relay` candidate in the selected WebRTC pair confirms that the session used TURN.
@@ -94,12 +96,13 @@ If Coturn reports bind error 10013 or cannot allocate relay ports, run `netsh in
 
 ## Unattended startup, upgrades and building from source
 
-- For unattended startup, create an “At startup” task in Windows Task Scheduler under a dedicated account. Select “Run whether user is logged on or not” and disable the task's maximum runtime. Use the executable as the program, the port as the argument and the installation directory as the working directory. Create a separate task for Coturn when needed and use the configuration directory as its working directory with arguments `-c turnserver.conf`. In testing, Coturn 4.19.2 fell back to its defaults when given a drive-letter configuration path. Set the required persistent environment variables for the run account, or load them in a startup script readable only by that account and administrators. Interactive PowerShell environment variables only apply to that shell and its children.
+- For unattended startup, create an “At startup” task in Windows Task Scheduler under a dedicated account. Select “Run whether user is logged on or not” and disable the task's maximum runtime. Use `Start-CrossDesk.exe` as the program, the port as the argument and the installation directory as the working directory. Create a separate task for Coturn when needed and use the configuration directory as its working directory with arguments `-c turnserver.conf`. In testing, Coturn 4.19.2 fell back to its defaults when given a drive-letter configuration path. Set the required persistent environment variables for the run account, or load them in a startup script readable only by that account and administrators. Interactive PowerShell environment variables only apply to that shell and its children.
 - Before upgrading, stop the instances and back up `db\`, `certs\` and the relay configuration. Replace the executable and matching `admin\` files, then check `logs\`, `/stats` and a client connection.
 - For a source build, install the Visual Studio 2022 C++ toolchain, Windows SDK, Git and Xmake 3.1.1. Run the commands below from the repository root in PowerShell. The ZIP is written to `build\crossdesk_server-windows-x64.zip`.
 
 ```powershell
 xmake f -p windows -a x64 -m release --runtimes=MT -y
 xmake b -y crossdesk_server
+python -m pip install pyinstaller==6.16.0 pywin32==311
 .\windows\package.ps1
 ```
