@@ -1,0 +1,8 @@
+# Optional override for the host updater. See docs/UPDATES.md.
+services:
+  crossdesk-server:
+    environment:
+      CROSSDESK_UPDATE_DIR: /run/crossdesk-update
+    volumes:
+      - /var/lib/crossdesk-updater/control:/run/crossdesk-update:ro
+      - /var/lib/crossdesk-updater/control/requests:/run/crossdesk-update/requests:rw

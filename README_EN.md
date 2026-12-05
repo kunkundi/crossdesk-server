@@ -83,7 +83,7 @@ Set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, recreate the conta
 | --- | --- |
 | Overview | Online PC/mobile/Web clients, daily active controllers, active sessions, filtering, and session disconnection |
 | Data management | Exact-device queries, JSON summary export, and cleanup with password confirmation |
-| About | Server version, license, and project links |
+| About | Server version, [server updates](docs/UPDATES.md#english), license, and project links |
 
 See the [admin guide](docs/ADMIN_EN.md) for metric definitions, recovery behavior, authentication limits, and data-operation scope. Disconnecting a session leaves its devices online.
 

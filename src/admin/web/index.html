@@ -546,6 +546,17 @@
                   <dd><a href="https://github.com/kunkundi/crossdesk-server/blob/HEAD/LICENSE" target="_blank" rel="noopener noreferrer">LGPL-3.0 <span aria-hidden="true">↗</span></a></dd>
                 </div>
               </dl>
+              <section class="server-update" aria-labelledby="update-title">
+                <h3 id="update-title" data-i18n="Server update">Server update</h3>
+                <p id="update-status" role="status" aria-live="polite"></p>
+                <form id="update-form" hidden>
+                  <label for="update-password" data-i18n="Admin password">Admin password</label>
+                  <input type="password" id="update-password" required autocomplete="current-password">
+                  <button type="submit" class="primary" data-i18n="Install update">Install update</button>
+                </form>
+                <button type="button" id="update-check" data-i18n="Check for updates" hidden>Check for updates</button>
+                <a id="update-guide" href="https://github.com/kunkundi/crossdesk-server/blob/HEAD/docs/UPDATES.md" target="_blank" rel="noopener noreferrer" data-i18n="Update setup">Update setup</a>
+              </section>
             </section>
             <section class="panel about-card" aria-labelledby="about-links-title">
               <h2 id="about-links-title" data-i18n="Project resources">Project resources</h2>

@@ -336,7 +336,14 @@ jobs:
         env:
           CROSSDESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
         run: |
-          cp compose.yaml dist/compose.yaml
+          cp compose.yaml compose.update.yaml updater/crossdesk-update.py dist/
+          for arch in amd64 arm64; do
+            stage=$(mktemp -d)
+            cp "dist/crossdesk_server-linux-${arch}" "$stage/crossdesk_server"
+            chmod 0755 "$stage/crossdesk_server"
+            cp -r src/admin/web "$stage/admin"
+            (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/dist/crossdesk_server-linux-${arch}.zip" crossdesk_server admin)
+          done
           sed \
             "s|^CROSSDESK_IMAGE=.*|CROSSDESK_IMAGE=${CROSSDESK_IMAGE_REPOSITORY}:${GITHUB_REF_NAME}|" \
             .env.example > dist/env.example
@@ -349,6 +356,10 @@ jobs:
             dist/crossdesk_server-linux-amd64
             dist/crossdesk_server-linux-arm64
             dist/crossdesk_server-windows-x64.zip
+            dist/crossdesk_server-linux-amd64.zip
+            dist/crossdesk_server-linux-arm64.zip
+            dist/crossdesk-update.py
+            dist/compose.update.yaml
             dist/compose.yaml
             dist/env.example
           generate_release_notes: true

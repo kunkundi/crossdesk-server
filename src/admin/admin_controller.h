@@ -89,6 +89,7 @@ class AdminController {
   AdminHttpResponse HandleAdminAsset(const AdminHttpRequest& request);
   AdminHttpResponse HandleDisconnect(const AdminHttpRequest& request);
   AdminHttpResponse HandleDeviceData(const AdminHttpRequest& request);
+  AdminHttpResponse HandleUpdate(const AdminHttpRequest& request, const std::string& running_version);
   AdminHttpResponse HandleCapacity(const AdminHttpRequest& request);
   AdminHttpResponse HandleRiskControl(const AdminHttpRequest& request);
 

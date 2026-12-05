@@ -390,6 +390,7 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
     return ErrorResponse(401, "unauthorized");
   }
 
+  if (path == "/api/admin/update") return HandleUpdate(request, CROSSDESK_SERVER_VERSION);
   if (path == "/api/admin/capacity") return HandleCapacity(request);
   if (path == "/api/admin/risk") return HandleRiskControl(request);
 

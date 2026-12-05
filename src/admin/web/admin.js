@@ -496,6 +496,7 @@
       document.getElementById('about-server-version').textContent = document.getElementById('server-version').textContent;
       setMessage('dashboard-error', '');
       updateDocumentTitle();
+      if (currentPage === 'about') loadUpdate();
       if (currentPage === 'announcements') loadAnnouncements();
       if (currentPage === 'risk') { loadRisk(); if (!listTimer) listTimer = setInterval(loadRisk, 5000); }
       if ((currentPage === 'resources' || currentPage === 'settings') && !currentResources) refreshResources();
@@ -505,6 +506,7 @@
 
     function showLogin(message, values = {}) {
       document.getElementById('auth-loading').classList.add('hidden');
+      resetUpdate();
       resetDeviceData();
       expandedDevices.clear();
       ++riskSerial; riskItems = []; riskOffset = 0; riskTotal = 0; riskStale = true;
@@ -1825,6 +1827,134 @@
     announcementElement('refresh').addEventListener('click', loadAnnouncements);
     announcementElement('prev').addEventListener('click', () => { announcementOffset = Math.max(0, announcementOffset - 20); loadAnnouncements(); });
     announcementElement('next').addEventListener('click', () => { announcementOffset += 20; loadAnnouncements(); });
+
+    Object.assign(chinese, {
+      'Server update': '版本升级', 'Install update': '安装更新', 'Check for updates': '检查更新',
+      'Install a tagged stable release on the host to enable upgrades.': '请先在宿主机安装带版本标签的稳定版，再使用后台升级。',
+      'Update setup': '升级配置指南', 'Check for a new stable release.': '检查是否有新的稳定版本。',
+      'Enable the host updater to install releases here.': '在宿主机上启用升级程序后，即可在此安装新版本。',
+      'The host updater is offline. Check its service and configuration.': '宿主机升级程序离线，请检查其运行状态和配置。',
+      'Update request queued.': '升级程序已收到请求，正在排队。', 'Checking releases…': '正在检查稳定版本…',
+      'Latest stable release: {target}.': '最新稳定版本为 {target}。',
+      'Version {target} is available.': '发现新版本 {target}。',
+      'Docker Hub verified {target} for {platform} (SHA-256 prefix {digest}).': 'Docker Hub 已确认 {target} 的 {platform} 镜像（SHA-256 前缀 {digest}）。',
+      'Docker Hub has no verified image for this deployment and release. Check again later.': 'Docker Hub 上尚未确认适用于此部署的版本镜像，请稍后重新检查。',
+      'Unable to verify the release on Docker Hub. Check again later.': '暂时无法从 Docker Hub 核实镜像，请稍后重新检查。',
+      'The image digest or platform changed. Check for updates again.': '镜像摘要或部署平台已变更，请重新检查更新。',
+      'Downloading and verifying {target}…': '正在下载并校验 {target}…',
+      'Backing up and restarting the signaling service…': '正在备份并重启信令服务…',
+      'Recovering the previous version…': '正在恢复升级前的版本…',
+      'Verified running version {target}.': '已确认服务端正在运行 {target}。',
+      'Update failed. Check the host updater log, then check again.': '升级操作失败，请查看宿主机升级日志后重新检查。',
+      'Restored version {current}. Check the host updater log.': '已恢复到 {current}，请查看宿主机升级日志。',
+      'Recovery requires attention on the host.': '请在宿主机上检查备份和升级日志，手动处理恢复。',
+      'Waiting for the signaling service to reconnect…': '正在等待信令服务重新连接…',
+      'The release or update state changed. Refresh the status.': '版本或升级状态已变更，请刷新状态。',
+      'Refresh status': '刷新状态',
+      'Install {target}? This restarts signaling, interrupts connections and requires signing in again.': '确定安装 {target}？信令服务将重启，现有连接会中断，完成后需要重新登录。'
+    });
+    const updateMessages = {
+      unversioned: 'Install a tagged stable release on the host to enable upgrades.',
+      disabled: 'Enable the host updater to install releases here.',
+      idle: 'Check for a new stable release.', queued: 'Update request queued.', checking: 'Checking releases…',
+      available: 'Version {target} is available.', current: 'Latest stable release: {target}.',
+      downloading: 'Downloading and verifying {target}…', installing: 'Backing up and restarting the signaling service…',
+      recovering: 'Recovering the previous version…', success: 'Verified running version {target}.',
+      failed: 'Update failed. Check the host updater log, then check again.',
+      rolled_back: 'Restored version {current}. Check the host updater log.',
+      recovery_failed: 'Recovery requires attention on the host.'
+    };
+    const imageErrors = {
+      image_unavailable: 'Docker Hub has no verified image for this deployment and release. Check again later.',
+      hub_unavailable: 'Unable to verify the release on Docker Hub. Check again later.',
+      image_changed: 'The image digest or platform changed. Check for updates again.'
+    };
+    const updateElement = id => document.getElementById('update-' + id);
+    let updateTimer, updateSerial = 0, updateTarget = '', updatePending = false, updateRetry = false;
+    let updateImage = null;
+
+    function resetUpdate() {
+      ++updateSerial;
+      clearTimeout(updateTimer);
+      updateTarget = '';
+      updateImage = null;
+      updatePending = updateRetry = false;
+      updateElement('password').value = '';
+      updateElement('form').hidden = updateElement('check').hidden = true;
+    }
+
+    async function loadUpdate(action) {
+      const serial = ++updateSerial;
+      clearTimeout(updateTimer);
+      const form = updateElement('form'), button = updateElement('check');
+      const password = updateElement('password').value;
+      if (action) updateElement('password').value = '';
+      button.disabled = form.querySelector('button').disabled = true;
+      const options = {credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8000)};
+      try {
+        if (action) {
+          const session = await fetch('/api/admin/data-session', options);
+          if (serial !== updateSerial) return;
+          if (session.status === 401) { showLogin(''); return; }
+          if (!session.ok) throw new Error();
+          const {csrf_token} = await session.json();
+          const body = action === 'install' ? {action, target: updateTarget, image: updateImage, admin_password: password} : {action};
+          Object.assign(options, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CrossDesk-CSRF': csrf_token}, body: JSON.stringify(body)});
+        }
+        const response = await fetch('/api/admin/update', options);
+        if (serial !== updateSerial) return;
+        if (response.status === 401) {
+          if (updatePending) window.location.reload();
+          else showLogin('');
+          return;
+        }
+        const state = await response.json();
+        if (serial !== updateSerial) return;
+        if (!response.ok) throw new Error(state.error);
+        if (state.server_version && state.server_version !== document.getElementById('server-version').textContent) {
+          window.location.reload();
+          return;
+        }
+        updateTarget = state.target || '';
+        updateImage = state.image || null;
+        form.hidden = state.phase !== 'available';
+        updatePending = ['queued','checking','downloading','installing','recovering'].includes(state.phase);
+        updateRetry = state.phase === 'recovery_failed';
+        button.hidden = updatePending || state.phase === 'disabled';
+        setMessage('update-check', updateRetry ? 'Refresh status' : 'Check for updates');
+        if (state.phase === 'available' && updateImage) {
+          setMessage('update-status', 'Docker Hub verified {target} for {platform} (SHA-256 prefix {digest}).',
+            {target: updateTarget, platform: updateImage.platform, digest: updateImage.digest.slice(7, 19)});
+        } else {
+          setMessage('update-status', imageErrors[state.reason] || updateMessages[state.phase] || 'Connection error', state);
+        }
+        if (updatePending) updateTimer = setTimeout(loadUpdate, 2000);
+      } catch (error) {
+        if (serial !== updateSerial) return;
+        const messages = {
+          reauthentication_failed: dataErrorMessage('reauthentication_failed'),
+          invalid_csrf: dataErrorMessage('invalid_csrf'),
+          updater_offline: 'The host updater is offline. Check its service and configuration.',
+          update_busy: 'The release or update state changed. Refresh the status.',
+          stale_update: 'The release or update state changed. Refresh the status.'
+        };
+        const retryPassword = error.message === 'reauthentication_failed';
+        form.hidden = !retryPassword;
+        button.hidden = false;
+        updateRetry = true;
+        setMessage('update-check', 'Refresh status');
+        setMessage('update-status', messages[error.message] || (updatePending ? 'Waiting for the signaling service to reconnect…' : 'Connection error'));
+        if (updatePending) updateTimer = setTimeout(loadUpdate, 3000);
+      } finally {
+        if (serial === updateSerial) button.disabled = form.querySelector('button').disabled = false;
+      }
+    }
+    updateElement('check').addEventListener('click', () => loadUpdate(updateRetry ? undefined : 'check'));
+    updateElement('form').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!event.target.querySelector('button').disabled &&
+          confirm(t('Install {target}? This restarts signaling, interrupts connections and requires signing in again.', {target: updateTarget}))) loadUpdate('install');
+    });
 
     const riskElement = id => document.getElementById(`risk-${id}`);
     let riskItems = [], riskOffset = 0, riskTotal = 0, riskSerial = 0;

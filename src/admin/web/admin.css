@@ -263,6 +263,12 @@ tbody tr:last-child > td { border-bottom: 0; }
 .about-details > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; }
 .about-details dt { color: var(--muted); font-size: 13px; }
 .about-details dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; }
+.server-update { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; }
+.server-update h3 { margin: 0; font-size: 15px; }
+.server-update p { color: var(--muted); line-height: 1.6; }
+#update-form:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+#update-guide { margin-inline-end: 12px; font-size: 13px; }
+#update-check { margin-inline-end: 12px; }
 .about-card a { color: var(--action); }
 .about-details a { text-decoration: underline; text-underline-offset: 3px; }
 .about-card a:hover { text-decoration: underline; text-underline-offset: 3px; }

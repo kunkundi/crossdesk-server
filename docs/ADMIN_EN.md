@@ -10,6 +10,8 @@
 
 Set both `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, then run `sudo docker compose up -d --no-build` again. Setting only one does not enable the dashboard. Open **`https://server-address:9099/admin`**, trust the certificate, and log in with that account.
 
+Open **About → Server update** to check for and install a stable server release. See the [host updater setup and recovery guide](UPDATES.md#english).
+
 | Area / control | Action |
 | --- | --- |
 | Top metrics | View separate online PC, mobile (iOS / Android), and Web client counts, plus today’s and yesterday’s daily active controllers; active connections are counted separately |
