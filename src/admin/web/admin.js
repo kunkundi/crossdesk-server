@@ -1,4 +1,14 @@
     const chinese = {
+      "Server admin": "服务端后台",
+      "Admin console": "管理控制台",
+      "Server admin console": "服务端管理控制台",
+      "Adjust connection admission, authentication queue and ICE configuration.": "调整连接准入、认证队列与 ICE 配置。",
+      "Connection type": "连接类型",
+      "Route": "连接类型",
+      "Uptime": "本次在线",
+      "Expand details": "展开详情",
+      "Collapse details": "收起详情",
+      "No active connection": "无活动连接",
       "Server resources": "服务器资源",
       "Host CPU": "整机 CPU",
       "Server process (100% per core)": "信令进程（单核 100%）",
@@ -258,11 +268,11 @@
       'Connection error': '连接失败，请重试',
       'Failed to disconnect session': '断开会话失败',
       'Failed to log out': '退出登录失败，请重试',
-      'controlling {count}': '正在控制 {count} 台设备',
+      'controlling {count}': '控制 {count} 台',
       'Direct': '直连',
       'Relay': '中继',
       'Unreported': '未上报',
-      'controlled by {count}': '有 {count} 个控制方',
+      'controlled by {count}': '被 {count} 台控制',
       'host {id}': '被控端 {id}',
       '{start}-{end} of {total}': '第 {start}-{end} 条，共 {total} 条',
       'Disconnect all controllers from {host} (session {id})? Devices will stay online.': '确定断开所有控制端与被控设备 {host} 的连接（会话 {id}）？设备将保持在线。',
@@ -368,6 +378,8 @@
     function updateDocumentTitle() {
       const title = loginView.classList.contains('hidden') ? pageLabels[currentPage] : 'Admin Login';
       document.title = `${t(title)} · CrossDesk`;
+      const headerPage = document.getElementById('header-page');
+      if (headerPage) headerPage.textContent = t(title);
     }
 
     const state = {
@@ -781,7 +793,7 @@
       syncListScroll('devices', body);
       const fragment = document.createDocumentFragment();
       if (!devices.length) {
-        appendEmptyRow(fragment, 5, 'No matching clients', 'Try another device ID, client category, platform, version or status filter.');
+        appendEmptyRow(fragment, 6, 'No matching clients', 'Try another device ID, client category, platform, version or status filter.');
         reconcileListRows(body, fragment);
         return;
       }
@@ -814,8 +826,31 @@
         }
         row.appendChild(statusCell);
 
+        const connectionCell = document.createElement('td');
+        connectionCell.className = 'connection-cell';
+        labelCell(connectionCell, 'Route');
+        const routes = [];
+        const addRoute = route => {
+          if ((route === 'direct' || route === 'relay') && !routes.includes(route)) routes.push(route);
+        };
+        for (const {route} of device.control_routes || []) addRoute(route);
+        for (const {route} of device.controlled_by_routes || []) addRoute(route);
+        if (!routes.length) {
+          const empty = appendText(connectionCell, 'span', '—', 'conn-empty');
+          empty.title = t('No active connection');
+        } else {
+          routes.sort((a, b) => a === b ? 0 : a === 'direct' ? -1 : 1);
+          const stack = document.createElement('div');
+          stack.className = 'conn-stack';
+          for (const route of routes) {
+            appendText(stack, 'span', routeLabel(route), route === 'direct' ? 'badge blue' : 'badge slate');
+          }
+          connectionCell.appendChild(stack);
+        }
+        row.appendChild(connectionCell);
+
         const currentCell = appendText(row, 'td', device.online ? formatDuration(device.online_duration_seconds) : '-');
-        labelCell(currentCell, 'Current online');
+        labelCell(currentCell, 'Uptime');
         setDurationDataset(currentCell, 'current', device, device.online_duration_seconds, capturedAt);
         const lastSeenCell = labelCell(document.createElement('td'), 'Last seen');
         if (device.updated_at) {
@@ -834,8 +869,8 @@
         detailButton.type = 'button';
         detailButton.dataset.deviceId = device.id;
         detailButton.setAttribute('aria-expanded', String(isExpanded));
-        detailButton.setAttribute('aria-label', `${t(isExpanded ? 'Hide' : 'Details')} · ${device.id}`);
-        detailButton.textContent = t(isExpanded ? 'Hide' : 'Details');
+        detailButton.setAttribute('aria-label', `${t(isExpanded ? 'Collapse details' : 'Expand details')} · ${device.id}`);
+        detailButton.textContent = t(isExpanded ? 'Collapse details' : 'Expand details');
         detailButton.addEventListener('click', event => {
           const opening = !expandedDevices.has(device.id);
           if (opening) expandedDevices.add(device.id);
@@ -855,7 +890,7 @@
           detailsRow.dataset.rowKey = `details:${device.id}`;
           detailsRow.className = 'details-row';
           const detailsCell = document.createElement('td');
-          detailsCell.colSpan = 5;
+          detailsCell.colSpan = 6;
           const details = document.createElement('div');
           details.className = 'device-details';
           const connection = appendDetailGroup(details, 'Connection');
@@ -1158,6 +1193,15 @@
       display('tx', unit(data?.tx_bytes_per_second, 125000, 'Mbps', 2));
       display('connections', number(data?.connections) + ' / ' + number(data?.connection_limit));
       display('fds', number(data?.fd_open) + ' / ' + number(data?.fd_limit));
+      const meter = (id, percent) => {
+        const bar = document.getElementById(id);
+        if (bar) bar.style.width = `${Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0))}%`;
+      };
+      meter('resource-meter-cpu', data?.host_cpu_percent);
+      meter('resource-meter-memory', data?.memory_total_bytes
+        ? (1 - data.memory_available_bytes / data.memory_total_bytes) * 100 : 0);
+      meter('resource-meter-connections', data?.connection_limit
+        ? (data.connections / data.connection_limit) * 100 : 0);
     }
 
     async function saveCapacity(limit) {
@@ -1728,10 +1772,18 @@
         button.type = 'button'; button.className = 'announcement-item';
         button.disabled = announcementBusy;
         button.setAttribute('aria-pressed', String(item.id === announcementEditing.id));
+        const top = document.createElement('span'); top.className = 'announcement-item-top';
         const title = document.createElement('strong'); title.textContent = item.title;
+        const badge = document.createElement('span');
+        badge.className = `badge ${item.published ? 'green' : 'slate'}`;
+        badge.textContent = t(item.published ? 'Published' : 'Draft');
         const meta = document.createElement('small');
-        meta.textContent = `${t(item.published ? 'Published' : 'Draft')} · ${new Date(item.updated_at * 1000).toLocaleString(locale())}`;
-        button.append(title, meta);
+        meta.textContent = new Date(item.updated_at * 1000).toLocaleString(locale());
+        const excerpt = document.createElement('span');
+        excerpt.className = 'announcement-excerpt';
+        excerpt.textContent = item.body || '';
+        top.append(title, badge);
+        button.append(top, meta, excerpt);
         button.addEventListener('click', () => editAnnouncement(item)); list.append(button);
       }
       announcementElement('prev').disabled = announcementBusy || announcementOffset === 0;

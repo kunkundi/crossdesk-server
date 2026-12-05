@@ -238,7 +238,8 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
 
 const std::set<std::string>& AdminAllowedWebFiles() {
   static const std::set<std::string> kAllowedFiles = {
-      "index.html", "admin.css", "admin.js", "crossdesk-logo.png"};
+      "index.html", "admin.css", "admin-theme.css", "admin.js",
+      "crossdesk-logo.png"};
   return kAllowedFiles;
 }
 
@@ -305,7 +306,7 @@ std::string AdminAssetNameFromPath(const std::string& path) {
 }
 
 std::string AdminAssetContentType(const std::string& file_name) {
-  if (file_name == "admin.css") {
+  if (file_name == "admin.css" || file_name == "admin-theme.css") {
     return "text/css; charset=utf-8";
   }
   if (file_name == "admin.js") {
