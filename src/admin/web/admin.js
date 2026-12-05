@@ -659,6 +659,10 @@
       return t(route === 'direct' ? 'Direct' : route === 'relay' ? 'Relay' : 'Unreported');
     }
 
+    function displayControllerId(id) {
+      return id.replace(/^C-/, '');
+    }
+
     function peerList(peers, routes) {
       if (routes?.length) return routes.map(({peer_id, route}) =>
         `${peer_id} (${routeLabel(route)})`).join('\n');
@@ -923,7 +927,7 @@
         const controllers = row.querySelector('.session-controllers');
         for (const guest of guests) {
           const peer = document.createElement('li');
-          appendText(peer, 'span', guest, 'device-id');
+          appendText(peer, 'span', displayControllerId(guest), 'device-id');
           const route = session.guest_routes?.[guest];
           const reported = route === 'direct' || route === 'relay';
           appendText(peer, 'span', reported ? routeLabel(route) : t('Route unreported'), 'session-route');
@@ -1490,7 +1494,7 @@
       "Query one device and its controller identity. Export a database summary or clean offline records after verifying the requester's authority.": '查询单台设备及其控制端身份；核验申请权限后，可导出数据库摘要或清理离线记录。',
       'Request reference': '请求编号',
       'Query data': '查询数据',
-      'Use an opaque case reference, not a name, email, password or verification evidence. For C- identities, enter the original device ID.': '请求编号仅用字母、数字、连字符或下划线，不要填写姓名、邮箱、密码或核验材料。C- 开头的控制端身份请填写原设备 ID。',
+      'Use an opaque case reference, not a name, email, password or verification evidence. For controllers, enter the original device ID.': '请求编号仅用字母、数字、连字符或下划线，不要填写姓名、邮箱、密码或核验材料。查询控制端时请填写原设备 ID。',
       "Exports exclude passwords, hashes, other devices' identifiers, legacy location fields, runtime subscriptions, logs and backups. Cleanups remove related database rows and current in-memory subscriptions; logs, backups and client-local data need separate handling.": '导出不包含密码及摘要、其他设备标识、旧地域字段、运行时订阅、日志或备份。清理会移除关联的数据库记录及当前内存订阅；日志、备份和客户端本地数据需另行处理。',
       'Admin password': '管理员密码',
       "I have verified the requester's authority and the requested scope.": '我已核验申请人的权限，并确认了请求范围。',
@@ -1582,10 +1586,12 @@
       for (const record of dataPreview.presence) {
         const row = document.createElement('tr');
         row.className = 'data-presence-row';
-        const values = [record.device_id, t(record.online ? 'Online' : 'Offline'),
+        const id = displayControllerId(record.device_id);
+        const values = [id, t(record.online ? 'Online' : 'Offline'),
           formatTime(record.updated_at), `${record.client_platform || '-'} / ${record.client_version || '-'}`];
         const labels = ['Device ID', 'State', 'Last seen', 'Client'];
         values.forEach((value, index) => labelCell(appendText(row, 'td', value), labels[index]));
+        if (id !== record.device_id) appendText(row.firstElementChild, 'span', t('Controller'), 'subline');
         rows.appendChild(row);
       }
       if (!dataPreview.presence.length) appendEmptyRow(rows, 4);
