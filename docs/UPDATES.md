@@ -6,11 +6,13 @@
 
 首次使用需先按现有部署方式安装带有此功能的**正式版本及配套后台页面**，再按下文启用宿主机程序。升级目标来自项目 GitHub Releases 的最新稳定 `vX.Y.Z`。Linux 和 Windows 原生部署会校验发布包的 SHA-256 并安装同版本的程序和页面。Coturn 单独维护。
 
-Compose 在检查时还会向 Docker Hub 查询 `crossdesk/crossdesk-server` 的同名 tag，核对部署平台及对应镜像的 SHA-256 摘要。确认可用后，页面显示版本、平台和摘要前缀。安装前会再次核对完整摘要和平台，发生变化需重新检查。升级程序按已确认的摘要拉取镜像，并将 `.env` 中的 `CROSSDESK_IMAGE` 固定为 `仓库:版本@sha256:摘要`。
+从 `v1.1.47` 起，GitHub Release 附带 `docker-image.json`，记录官方 Docker Hub 镜像在各平台的 SHA-256 摘要。Compose 升级程序校验附件的大小和 SHA-256，再核对镜像仓库、版本和部署平台。安装前会重新校验，并按确认的摘要拉取镜像。Docker 可使用宿主机已有的镜像加速配置。`.env` 中的 `CROSSDESK_IMAGE` 将固定为 `仓库:版本@sha256:摘要`。更早的目标版本仍通过 Docker Hub API 查询。
 
 ## Linux 宿主机
 
 需要 Python 3.8 或更高版本。以下命令以 root 执行。从所安装版本的 Release 下载 `crossdesk-update.py`，并将它放在仅宿主机管理员可修改的位置。
+
+使用 `v1.1.47` 时，请下载该 Release 补发的 `crossdesk-update-release.py`，在下方安装命令中以它作为源文件。更新已安装的升级程序后，执行 `systemctl restart crossdesk-updater`。
 
 ```sh
 install -D -m 0755 crossdesk-update.py /usr/local/libexec/crossdesk-update.py
@@ -80,7 +82,9 @@ python.exe C:\ProgramData\CrossDeskUpdater\crossdesk-update.py windows --deploym
 
 Install a release that includes the update API and its matching admin assets first. In **About → Server update**, check the latest stable release, enter the administrator password and confirm the restart. Sign in again after the service returns to see the verified result.
 
-For Compose, the worker looks up the GitHub release tag on Docker Hub and checks the image digest for the deployment platform before offering installation. It checks the digest and platform again before pulling. A changed digest or platform requires a fresh check. The worker pins the verified platform manifest in `CROSSDESK_IMAGE` as `repository:tag@sha256:digest`.
+Starting with `v1.1.47`, each GitHub Release includes `docker-image.json` with the official Docker Hub image digests by platform. The Compose worker verifies the asset size and SHA-256, checks the repository, tag and platform, and repeats the checks before installation. Docker pulls the verified platform manifest through its configured registry or mirror. The worker pins `CROSSDESK_IMAGE` as `repository:tag@sha256:digest`. Earlier target releases use the Docker Hub API.
+
+For `v1.1.47`, download the supplemental `crossdesk-update-release.py` asset and install it at the worker path shown above. Restart the worker after replacing it.
 
 Use Python 3.8+ and the `crossdesk-update.py` asset from the installed release. Use one persistent worker per instance. The commands and systemd unit above use the documented deployment paths. Set `--tls-name` to a name or IP on the signaling certificate, `--port` to the signaling port, and `--ca-file` to the private CA if applicable. The worker verifies the local HTTPS endpoint over loopback.
 

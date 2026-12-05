@@ -309,6 +309,23 @@ jobs:
             ${IMAGE_NAME}:latest-amd64 \
             ${IMAGE_NAME}:latest-arm64
 
+          image="${IMAGE_NAME}:${GITHUB_REF_NAME}"
+          docker buildx imagetools inspect --raw "$image" | jq -e --arg image "$image" '
+            def digest($arch; $variant):
+              [.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)
+               | select((.platform.variant // $variant) == $variant) | .digest] | unique
+              | if length == 1 and (.[0] | test("^sha256:[0-9a-f]{64}$"))
+                then .[0] else error("Expected one linux/" + $arch + " image digest") end;
+            {image: $image, platforms: {"linux/amd64": digest("amd64"; "v1"), "linux/arm64": digest("arm64"; "v8")}}
+          ' > docker-image.json
+
+      - name: Save release image digests
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image-digests
+          path: docker-image.json
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [build, build-windows, docker-manifest]
@@ -329,6 +346,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: crossdesk_server-windows-x64
+          path: dist
+
+      - name: Download release image digests
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-image-digests
           path: dist
 
       - name: Prepare deployment assets
@@ -362,4 +385,5 @@ jobs:
             dist/compose.update.yaml
             dist/compose.yaml
             dist/env.example
+            dist/docker-image.json
           generate_release_notes: true

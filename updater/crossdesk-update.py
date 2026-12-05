@@ -155,6 +155,32 @@ def download(release, name, dest):
         raise ValueError("Release asset verification failed")
 
 
+def release_image(release, requested_platform):
+    tag = release["tag_name"]
+    if version(tag) < (1, 1, 47):
+        return docker_hub_image(tag, requested_platform)
+
+    name = "docker-image.json"
+    try:
+        if asset_info(release, name)["size"] > 16384:
+            raise ValueError("Oversize image digest file")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / name
+            download(release, name, path)
+            metadata = json.loads(path.read_bytes())
+        if not isinstance(metadata, dict) or metadata.get("image") != IMAGE + ":" + tag:
+            raise ValueError("Unexpected release image")
+        platforms = metadata.get("platforms")
+        if not isinstance(platforms, dict):
+            raise ValueError("Missing release image platforms")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise DockerImageError("release_image_unavailable", f"Cannot verify {name} for {tag}: {exc}") from exc
+    digest = platforms.get(requested_platform)
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise DockerImageError("image_unavailable", f"Missing {requested_platform} digest for {tag}")
+    return {"platform": requested_platform, "digest": digest}
+
+
 def unpack(package, stage, binary):
     # Extract only deployable files. Never unpack package paths into a live tree.
     web = stage / "admin"
@@ -458,9 +484,9 @@ class Worker:
             if self.deploy.mode == "compose":
                 current, target = running, tag
                 selected = self.deploy.compose_platform(self.deploy.compose_config())
-                image = docker_hub_image(tag, selected)
+                image = release_image(release, selected)
                 if action == "install" and image != confirmed_image:
-                    raise DockerImageError("image_changed", "Docker Hub digest or deployment platform changed")
+                    raise DockerImageError("image_changed", "Release image digest or deployment platform changed")
             if action == "check":
                 self.publish("available" if newer else "current", running, tag, image=image)
             else:

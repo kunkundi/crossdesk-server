@@ -1890,8 +1890,9 @@
       'Update request queued.': '升级程序已收到请求，正在排队。', 'Checking releases…': '正在检查稳定版本…',
       'Latest stable release: {target}.': '最新稳定版本为 {target}。',
       'Version {target} is available.': '发现新版本 {target}。',
-      'Docker Hub verified {target} for {platform} (SHA-256 prefix {digest}).': 'Docker Hub 已确认 {target} 的 {platform} 镜像（SHA-256 前缀 {digest}）。',
-      'Docker Hub has no verified image for this deployment and release. Check again later.': 'Docker Hub 上尚未确认适用于此部署的版本镜像，请稍后重新检查。',
+      'Verified {target} image for {platform} (SHA-256 prefix {digest}).': '已核实 {target} 的 {platform} 镜像（SHA-256 前缀 {digest}）。',
+      'No verified image is available for this platform and release.': '此版本缺少适用于当前平台的已验证镜像。',
+      'Unable to verify the image digest file from GitHub Releases.': '无法校验 GitHub Release 中的镜像摘要文件。',
       'Unable to verify the release on Docker Hub. Check again later.': '暂时无法从 Docker Hub 核实镜像，请稍后重新检查。',
       'The image digest or platform changed. Check for updates again.': '镜像摘要或部署平台已变更，请重新检查更新。',
       'Downloading and verifying {target}…': '正在下载并校验 {target}…',
@@ -1918,7 +1919,8 @@
       recovery_failed: 'Recovery requires attention on the host.'
     };
     const imageErrors = {
-      image_unavailable: 'Docker Hub has no verified image for this deployment and release. Check again later.',
+      image_unavailable: 'No verified image is available for this platform and release.',
+      release_image_unavailable: 'Unable to verify the image digest file from GitHub Releases.',
       hub_unavailable: 'Unable to verify the release on Docker Hub. Check again later.',
       image_changed: 'The image digest or platform changed. Check for updates again.'
     };
@@ -1976,7 +1978,7 @@
         button.hidden = updatePending || state.phase === 'disabled';
         setMessage('update-check', updateRetry ? 'Refresh status' : 'Check for updates');
         if (state.phase === 'available' && updateImage) {
-          setMessage('update-status', 'Docker Hub verified {target} for {platform} (SHA-256 prefix {digest}).',
+          setMessage('update-status', 'Verified {target} image for {platform} (SHA-256 prefix {digest}).',
             {target: updateTarget, platform: updateImage.platform, digest: updateImage.digest.slice(7, 19)});
         } else {
           setMessage('update-status', imageErrors[state.reason] || updateMessages[state.phase] || 'Connection error', state);
