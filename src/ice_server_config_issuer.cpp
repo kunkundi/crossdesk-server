@@ -11,14 +11,15 @@
 
 IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
                                              const std::string& default_secret,
-                                             uint32_t ttl_seconds)
+                                             uint32_t ttl_seconds,
+                                             const IceServerConfigIssuer* deployment)
     : ttl_seconds_(ttl_seconds) {
   using nlohmann::json;
   if (!servers.is_array() || servers.size() > 16 || ttl_seconds < 60 ||
       ttl_seconds > 86400)
     throw std::invalid_argument(
         "Invalid ICE server configuration or credential TTL");
-  const std::regex uri(
+  static const std::regex uri(
       R"(^(stun|turn):(\[[0-9A-Za-z:.%_-]+\]|[A-Za-z0-9._-]+)(:([0-9]{1,5}))?(\?transport=(udp|tcp))?$)");
   std::map<std::string, std::string> seen;
   size_t stun_count = 0, turn_count = 0, url_count = 0;
@@ -29,7 +30,10 @@ IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
     if (urls.is_string()) urls = json::array({urls});
     if (!urls.is_array() || urls.empty())
       throw std::invalid_argument("Invalid ICE urls");
-    const auto secret = entry.value("shared_secret", default_secret);
+    if (deployment && entry.size() != 1)
+      throw std::invalid_argument("Only ICE URLs can be edited");
+    const auto entry_secret = entry.value("shared_secret", default_secret);
+    std::string credential_secret;
     Server server;
     server.urls = json::array();
     std::string credential_host;
@@ -64,6 +68,16 @@ IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
           match[1].str() + ":" + host + ":" + std::to_string(port) +
           (turn ? (match[6] == "tcp" ? "?transport=tcp" : "?transport=udp")
                 : "");
+      auto secret = entry_secret;
+      if (turn && deployment) {
+        auto known = deployment->turn_secrets_.find(canonical);
+        if (known == deployment->turn_secrets_.end()) {
+          auto alternate = canonical;
+          alternate.replace(alternate.size() - 3, 3, match[6] == "tcp" ? "udp" : "tcp");
+          known = deployment->turn_secrets_.find(alternate);
+        }
+        if (known != deployment->turn_secrets_.end()) secret = known->second;
+      }
       if (turn && secret.empty())
         throw std::invalid_argument("TURN endpoint requires a shared secret");
       auto [existing, inserted] = seen.emplace(canonical, turn ? secret : "");
@@ -76,6 +90,12 @@ IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
       if (turn ? ++turn_count > 8 : ++stun_count > 8)
         throw std::invalid_argument(
             "ICE list exceeds 8 STUN or 8 TURN endpoints");
+      if (turn) {
+        if (!credential_secret.empty() && credential_secret != secret)
+          throw std::invalid_argument("Separate TURN servers with different deployment secrets");
+        credential_secret = secret;
+        turn_secrets_[canonical] = secret;
+      }
       if (turn && credential_host.empty()) {
         credential_host =
             host.front() == '[' ? host.substr(1, host.size() - 2) : host;
@@ -84,10 +104,16 @@ IceServerConfigIssuer::IceServerConfigIssuer(const nlohmann::json& servers,
       server.urls.push_back(canonical);
     }
     if (!credential_host.empty())
-      server.credentials.emplace(secret, credential_host, credential_port,
+      server.credentials.emplace(credential_secret, credential_host, credential_port,
                                  ttl_seconds_);
     if (!server.urls.empty()) servers_.push_back(std::move(server));
   }
+}
+
+nlohmann::json IceServerConfigIssuer::PublicServers() const {
+  auto entries = nlohmann::json::array();
+  for (const auto& server : servers_) entries.push_back({{"urls", server.urls}});
+  return entries;
 }
 
 nlohmann::json IceServerConfigIssuer::Issue(

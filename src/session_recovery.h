@@ -28,6 +28,7 @@ class SessionRecovery {
   void Issue(const std::string& tx, const std::string& host,
              const std::string& guest, websocketpp::connection_hdl guest_hdl);
   bool Report(websocketpp::connection_hdl hdl, const nlohmann::json& message);
+  void ExtendWindow(int64_t seconds);
   void Expire();
   nlohmann::json Status();
   bool Manages(const std::string& tx, const std::string& guest);

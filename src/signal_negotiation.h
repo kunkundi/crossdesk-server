@@ -79,6 +79,10 @@ class SignalNegotiation {
   bool revoke_reconnect_credential(websocketpp::connection_hdl hdl);
   void OnTemporaryControllerDisconnect(const std::string& user_id);
   void ForgetPasswordChangeResults(const std::string& device_id);
+  void SetIceIssuer(std::shared_ptr<IceServerConfigIssuer> issuer) {
+    ice_config_issuer_ = std::move(issuer);
+  }
+  void SetCredentialRate(size_t limit) { credential_work_limiter_.SetSourceLimit(limit); }
   void SetSessionRecovery(SessionRecovery* recovery) { recovery_ = recovery; }
   std::shared_ptr<DeviceAuthLimiter> AuthLimiter() const { return device_auth_limiter_; }
 

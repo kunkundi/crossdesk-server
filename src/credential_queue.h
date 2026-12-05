@@ -45,6 +45,13 @@ class CredentialQueue {
       throw std::invalid_argument("Credential queue limits must be positive");
   }
 
+  void SetLimits(size_t capacity, size_t source_capacity) {
+    capacity_ = capacity;
+    source_capacity_ = source_capacity;
+    // Recheck the rate limiter with its existing counters after a policy change.
+    for (auto& entry : sources_) entry.second.not_before = {};
+  }
+
   // Does not start work until Pump(), so callers can publish pending state.
   bool Enqueue(Job job) {
     if (ids_.size() >= capacity_) { ++stats_.full; return false; }
@@ -168,7 +175,7 @@ class CredentialQueue {
     std::string source;
     Clock::time_point started_at;
   };
-  const size_t capacity_, source_capacity_;
+  size_t capacity_, source_capacity_;
   Now now_;
   std::map<std::string, Source> sources_;
   std::unordered_set<uint64_t> ids_;

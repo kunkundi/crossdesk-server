@@ -12,6 +12,7 @@
 #include "admin_auth.h"
 #include "device_db_manager.h"
 #include "presence_manager.h"
+#include "runtime_settings.h"
 #include "transmission_manager.h"
 
 class NotificationService;
@@ -65,9 +66,12 @@ class AdminController {
   void SetResourceSampler(std::function<nlohmann::json()> sample) {
     sample_resources_ = std::move(sample);
   }
-  void SetAdmissionSettings(nlohmann::json limits, bool has_environment_limit) {
-    admission_limits_ = std::move(limits);
+  void SetEnvironmentLimitSource(bool has_environment_limit) {
     has_environment_limit_ = has_environment_limit;
+  }
+  void SetRuntimeSettings(RuntimeSettings* settings, RuntimeSettings::Apply apply = {}) {
+    runtime_settings_ = settings;
+    apply_settings_ = std::move(apply);
   }
   void SetConnectionLimitHandler(std::function<void(int)> apply) {
     apply_connection_limit_ = std::move(apply);
@@ -90,6 +94,7 @@ class AdminController {
   AdminHttpResponse HandleDisconnect(const AdminHttpRequest& request);
   AdminHttpResponse HandleDeviceData(const AdminHttpRequest& request);
   AdminHttpResponse HandleUpdate(const AdminHttpRequest& request, const std::string& running_version);
+  AdminHttpResponse HandleRuntimeSettings(const AdminHttpRequest& request, bool preview);
   AdminHttpResponse HandleCapacity(const AdminHttpRequest& request);
   AdminHttpResponse HandleRiskControl(const AdminHttpRequest& request);
 
@@ -98,7 +103,8 @@ class AdminController {
   nlohmann::json BuildResources(const AdminConnectionCapacity& capacity) const;
   nlohmann::json BuildAdminStats(const AdminHttpRequest& request) const;
   std::function<nlohmann::json()> sample_resources_;
-  nlohmann::json admission_limits_;
+  RuntimeSettings* runtime_settings_ = nullptr;
+  RuntimeSettings::Apply apply_settings_;
   bool has_environment_limit_ = false;
   std::function<void(int)> apply_connection_limit_;
   AdminHttpResponse JsonResponse(int status, const nlohmann::json& body) const;

@@ -126,6 +126,21 @@ bool AdminAuth::Reauthenticate(const std::string& token,
   return true;
 }
 
+void AdminAuth::RecordRetentionPreview(const std::string& token, int days, const std::string& revision) {
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  const auto it = sessions_.find(token);
+  if (it != sessions_.end()) {
+    it->second.preview_days = days;
+    it->second.preview_revision = revision;
+  }
+}
+
+bool AdminAuth::HasRetentionPreview(const std::string& token, int days, const std::string& revision) {
+  std::lock_guard<std::mutex> lock(sessions_mutex_);
+  const auto it = sessions_.find(token);
+  return it != sessions_.end() && it->second.preview_days == days && it->second.preview_revision == revision;
+}
+
 void AdminAuth::Logout(const std::string& token) {
   std::lock_guard<std::mutex> lock(sessions_mutex_);
   sessions_.erase(token);

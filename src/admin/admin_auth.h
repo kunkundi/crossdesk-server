@@ -21,6 +21,10 @@ class AdminAuth {
             std::chrono::seconds session_ttl,
             DeviceAuthLimiter::Now now = DeviceAuthLimiter::Clock::now);
 
+  void SetSessionTtl(std::chrono::seconds ttl) {
+    std::lock_guard<std::mutex> lock(sessions_mutex_);
+    session_ttl_ = ttl;
+  }
   bool IsEnabled() const;
   std::optional<std::string> Login(const std::string& username,
                                    const std::string& password);
@@ -31,6 +35,8 @@ class AdminAuth {
   bool ValidateCsrf(const std::string& token, const std::string& csrf);
   bool Reauthenticate(const std::string& token, const std::string& password);
   const std::string& Username() const { return username_; }
+  void RecordRetentionPreview(const std::string& token, int days, const std::string& revision);
+  bool HasRetentionPreview(const std::string& token, int days, const std::string& revision);
   void Logout(const std::string& token);
 
   std::string BuildSessionCookie(const std::string& token) const;
@@ -51,6 +57,8 @@ class AdminAuth {
   struct Session {
     std::chrono::system_clock::time_point expires;
     std::string csrf;
+    int preview_days = 0;
+    std::string preview_revision;
   };
   std::unordered_map<std::string, Session> sessions_;
   unsigned reauth_failures_ = 0;

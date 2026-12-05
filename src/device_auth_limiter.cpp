@@ -24,6 +24,20 @@ DeviceAuthLimiter::DeviceAuthLimiter(Now now, size_t source_failure_limit,
     throw std::invalid_argument("Authentication failure limits must be positive");
 }
 
+void DeviceAuthLimiter::SetFailurePolicy(size_t source, size_t target,
+    std::chrono::seconds initial, std::chrono::seconds maximum) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  source_failure_limit_ = source;
+  target_failure_limit_ = target;
+  initial_backoff_ = initial;
+  max_backoff_ = maximum;
+}
+
+std::pair<size_t, size_t> DeviceAuthLimiter::Thresholds() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return {source_failure_limit_, target_failure_limit_};
+}
+
 void DeviceAuthLimiter::Prune(Buckets& buckets, Clock::time_point now) {
   for (auto it = buckets.begin(); it != buckets.end();) {
     if (it->second.expires <= now && it->second.pending == 0)
@@ -49,8 +63,8 @@ void DeviceAuthLimiter::Record(Failures& failures, size_t limit,
   if (failures.count < limit) return;
   const bool exponential = policy_ == Policy::Exponential;
   failures.backoff = exponential
-      ? (failures.backoff.count() == 0 ? kInitialBackoff
-                                       : std::min(failures.backoff * 2, kMaxBackoff))
+      ? (failures.backoff.count() == 0 ? initial_backoff_
+                                       : std::clamp(failures.backoff * 2, initial_backoff_, max_backoff_))
       : kWindow;
   failures.blocked_until = now + failures.backoff;
   // Keep escalation beyond the cooldown so waiting does not grant a fresh

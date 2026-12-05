@@ -217,6 +217,13 @@ bool SessionRecovery::Report(websocketpp::connection_hdl hdl, const nlohmann::js
   return true;
 }
 
+void SessionRecovery::ExtendWindow(int64_t seconds) {
+  std::lock_guard<std::recursive_mutex> lock(mutex_);
+  for (auto& [key, ticket] : tickets_)
+    if (ticket.recovering) ticket.deadline += seconds;
+  for (auto& [key, ticket] : legacy_) ticket.deadline += seconds;
+}
+
 void SessionRecovery::Expire() {
   std::lock_guard<std::recursive_mutex> lock(mutex_);
   for (auto it = capable_.begin(); it != capable_.end();)

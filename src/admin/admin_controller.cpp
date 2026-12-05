@@ -391,6 +391,8 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
   }
 
   if (path == "/api/admin/update") return HandleUpdate(request, CROSSDESK_SERVER_VERSION);
+  if (path == "/api/admin/settings" || path == "/api/admin/settings/retention-preview")
+    return HandleRuntimeSettings(request, path == "/api/admin/settings/retention-preview");
   if (path == "/api/admin/capacity") return HandleCapacity(request);
   if (path == "/api/admin/risk") return HandleRiskControl(request);
 
@@ -436,13 +438,51 @@ AdminHttpResponse AdminController::Handle(const AdminHttpRequest& request) {
   return ErrorResponse(404, "not_found");
 }
 
+AdminHttpResponse AdminController::HandleRuntimeSettings(const AdminHttpRequest& request, bool preview) {
+  if (!runtime_settings_) return ErrorResponse(503, "settings_unavailable");
+  if (request.method == "GET" && !preview)
+    return JsonResponse(200, runtime_settings_->Current()->groups);
+  if (request.method != "POST") return ErrorResponse(405, "method_not_allowed");
+  const auto token = AdminAuth::ExtractCookie(request.cookie, kSessionCookieName);
+  if (!auth_->ValidateCsrf(token, request.csrf_token)) return ErrorResponse(403, "invalid_csrf");
+  if (request.content_type != "application/json" &&
+      request.content_type != "application/json; charset=utf-8") return ErrorResponse(415, "json_required");
+  const auto body = json::parse(request.body, nullptr, false);
+  if (preview) {
+    if (!body.is_object() || !body.contains("offline_days") ||
+        !body.at("offline_days").is_number_integer() || body.at("offline_days") < 1 ||
+        body.at("offline_days") > 3650) return ErrorResponse(400, "invalid_settings");
+    const auto days = body.at("offline_days").get<int>();
+    const auto revision = runtime_settings_->Current()->groups.at("retention").at("revision").get<std::string>();
+    const auto count = db_->CountExpiredDevices(days);
+    auth_->RecordRetentionPreview(token, days, revision);
+    return JsonResponse(200, {{"devices", count}});
+  }
+  if (!apply_settings_) return ErrorResponse(503, "settings_unavailable");
+  if (body.contains("confirmed_offline_days")) {
+    if (!body.at("confirmed_offline_days").is_number_integer() ||
+        !body.contains("expected") || !body.at("expected").is_string() ||
+        !auth_->HasRetentionPreview(token, body.at("confirmed_offline_days").get<int>(),
+                                    body.at("expected").get<std::string>()))
+      return ErrorResponse(409, "retention_confirmation_required");
+  }
+  const auto result = runtime_settings_->Update(body, apply_settings_);
+  return JsonResponse(result.first, result.second);
+}
+
 AdminHttpResponse AdminController::HandleCapacity(const AdminHttpRequest& request) {
   if (request.method == "GET") {
     json settings;
     AddCapacityFields(settings, request.capacity);
     const char* startup_source = has_environment_limit_ ? "environment" : "builtin";
     settings["limit_source"] = request.capacity.overridden ? "override" : startup_source;
-    settings["admission_limits"] = admission_limits_;
+    settings["admission_limits"] = nullptr;
+    if (runtime_settings_) {
+      const auto state = runtime_settings_->Current();
+      for (const auto* key : {"max_handshakes", "source_handshake_concurrency",
+                              "source_handshakes_per_minute", "auth_queue_capacity"})
+        settings["admission_limits"][key] = state->values.at(key);
+    }
     return JsonResponse(200, settings);
   }
   if (request.method != "POST") return ErrorResponse(405, "method_not_allowed");
@@ -478,10 +518,11 @@ AdminHttpResponse AdminController::HandleRiskControl(const AdminHttpRequest& req
     const auto rules = db_->RiskRules();
     if (!rules.is_array()) return ErrorResponse(503, "risk_unavailable");
     std::map<std::pair<std::string, std::string>, json> entries;
+    const auto thresholds = auth_limiter_->Thresholds();
     auto entry = [&](const std::string& scope, const std::string& target) -> json& {
       auto& item = entries[{scope, target}];
       if (item.is_null()) item = {{"scope", scope}, {"target", target}, {"failures", 0},
-          {"threshold", scope == "pair" ? DeviceAuthLimiter::kTargetFailures : DeviceAuthLimiter::kSourceFailures},
+          {"threshold", scope == "pair" ? thresholds.second : thresholds.first},
           {"retry_after", 0}, {"reset_after", 0}, {"manual", false}, {"reason", ""},
           {"operations", json::array()}, {"expires_at", 0}};
       return item;

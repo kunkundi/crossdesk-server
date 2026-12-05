@@ -30,7 +30,6 @@
 #include "notification_service.h"
 #include "presence_manager.h"
 #include "resource_monitor.h"
-#include "retention_policy.h"
 #include "session_recovery.h"
 #include "credential_queue.h"
 #include "signal_negotiation.h"
@@ -196,7 +195,8 @@ class SignalServer {
   void ScheduleAnnouncementNotification();
 
   void ScheduleRuntimeHeartbeat();
-  void ScheduleRecoveredSessionCleanup();
+  void ScheduleRecoveredSessionCleanup(Clock::time_point deadline);
+  void ApplySettings(const std::string& group, const RuntimeSettings::State& state);
   void ScheduleRetentionCleanup();
 
   server server_;
@@ -252,7 +252,10 @@ class SignalServer {
   bool accept_pending_ = false, accept_retry_pending_ = false;
   bool runtime_job_pending_ = false, tls_job_pending_ = false;
   bool credential_pump_pending_ = false;  // I/O thread only.
-  const RetentionPolicy retention_policy_ = RetentionPolicy::FromEnvironment();
+  std::unique_ptr<RuntimeSettings> runtime_settings_;
+  uint64_t retention_generation_ = 0;  // Network thread.
+  Clock::time_point recovery_started_, recovery_cleanup_due_;  // Application worker.
+  bool recovery_cleanup_done_ = false;
   bool metadata_cleanup_pending_ = false, log_cleanup_pending_ = false;
   Clock::time_point next_metadata_cleanup_{}, next_log_cleanup_{};
   context_ptr

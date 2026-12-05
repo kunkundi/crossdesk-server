@@ -560,6 +560,7 @@ void DeviceDBManager::InitDB() {
                              error);
   }
 
+  EnsureTextColumn(db_, "server_runtime", "settings_overrides");
   EnsureIntegerColumn(db_, "server_runtime", "max_connections",
                       "CHECK(typeof(max_connections)='integer' AND max_connections BETWEEN 0 AND 65536)");
 
@@ -1004,6 +1005,77 @@ bool DeviceDBManager::RecordRuntimeHeartbeat() {
   return true;
 }
 
+namespace {
+// Expire the base identity and its clone together, only after both have
+// been offline for the full retention period. Sessions survive short
+// restarts and must protect their identities even before they reconnect.
+const std::string kExpiredDeviceCandidates =
+    "WITH expired AS ("
+    "SELECT CASE WHEN substr(p.device_id,1,2) = 'C-' "
+    "THEN substr(p.device_id,3) ELSE p.device_id END AS device_id, "
+    "p.updated_at AS expired_at FROM device_presence p "
+    "WHERE p.online = 0 AND p.updated_at < ?1 "
+    "UNION ALL "
+    "SELECT CASE WHEN substr(d.device_id,1,2) = 'C-' "
+    "THEN substr(d.device_id,3) ELSE d.device_id END, "
+    "d.retention_started_at FROM devices d "
+    "WHERE d.retention_started_at < ?1 AND NOT EXISTS "
+    "(SELECT 1 FROM device_presence p WHERE p.device_id = d.device_id)) "
+    "SELECT e.device_id FROM expired e "
+    "WHERE NOT EXISTS (SELECT 1 FROM device_presence live "
+    "WHERE live.device_id IN (e.device_id, 'C-' || e.device_id) "
+    "AND (live.online != 0 OR live.updated_at >= ?1)) "
+    // An old clone alone cannot prove the age of a base credential whose
+    // own presence was removed by an older server or a history cleanup.
+    "AND NOT EXISTS (SELECT 1 FROM devices d "
+    "WHERE d.device_id IN (e.device_id, 'C-' || e.device_id) "
+    "AND d.retention_started_at >= ?1 AND NOT EXISTS "
+    "(SELECT 1 FROM device_presence p WHERE p.device_id = d.device_id)) "
+    "AND NOT EXISTS (SELECT 1 FROM remote_control_sessions s "
+    "WHERE s.normalized_host_id = e.device_id "
+    "OR s.normalized_guest_id = e.device_id) "
+    "GROUP BY e.device_id";
+}  // namespace
+
+int64_t DeviceDBManager::CountExpiredDevices(int retention_days) {
+  std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+  sqlite3_stmt* stmt = nullptr;
+  const auto query = "SELECT COUNT(*) FROM (" + kExpiredDeviceCandidates + ")";
+  if (sqlite3_prepare_v2(db_, query.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
+    throw std::runtime_error("Cannot preview offline device retention");
+  sqlite3_bind_int64(stmt, 1, NowSeconds() - int64_t{retention_days} * 86400);
+  const auto rc = sqlite3_step(stmt);
+  const auto count = sqlite3_column_int64(stmt, 0);
+  sqlite3_finalize(stmt);
+  if (rc != SQLITE_ROW) throw std::runtime_error("Cannot preview offline device retention");
+  return count;
+}
+
+nlohmann::json DeviceDBManager::ReadRuntimeOverrides() {
+  std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, "SELECT settings_overrides FROM server_runtime WHERE id=1",
+                         -1, &stmt, nullptr) != SQLITE_OK)
+    throw std::runtime_error("Cannot read runtime settings");
+  const auto rc = sqlite3_step(stmt);
+  const auto raw = ColumnText(stmt, 0);
+  sqlite3_finalize(stmt);
+  if (rc != SQLITE_ROW) throw std::runtime_error("Missing runtime settings");
+  return raw.empty() ? nlohmann::json::object() : nlohmann::json::parse(raw);
+}
+
+bool DeviceDBManager::WriteRuntimeOverrides(const nlohmann::json& overrides) {
+  const auto raw = overrides.dump();
+  std::lock_guard<std::recursive_mutex> lock(db_mutex_);
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, "UPDATE server_runtime SET settings_overrides=? WHERE id=1",
+                         -1, &stmt, nullptr) != SQLITE_OK) return false;
+  const bool ok = sqlite3_bind_text(stmt, 1, raw.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK &&
+                  sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db_) == 1;
+  sqlite3_finalize(stmt);
+  return ok;
+}
+
 RetentionCleanupResult DeviceDBManager::CleanupExpiredDevices(
     int retention_days, size_t batch_size) {
   if (retention_days < 1 || retention_days > 3650 ||
@@ -1015,36 +1087,9 @@ RetentionCleanupResult DeviceDBManager::CleanupExpiredDevices(
   ExecuteSchemaStatement(db_, "BEGIN IMMEDIATE;", "begin device cleanup");
   sqlite3_stmt* stmt = nullptr;
   try {
-    // Expire the base identity and its clone together, only after both have
-    // been offline for the full retention period. Sessions survive short
-    // restarts and must protect their identities even before they reconnect.
-    const char* candidates =
-        "WITH expired AS ("
-        "SELECT CASE WHEN substr(p.device_id,1,2) = 'C-' "
-        "THEN substr(p.device_id,3) ELSE p.device_id END AS device_id, "
-        "p.updated_at AS expired_at FROM device_presence p "
-        "WHERE p.online = 0 AND p.updated_at < ?1 "
-        "UNION ALL "
-        "SELECT CASE WHEN substr(d.device_id,1,2) = 'C-' "
-        "THEN substr(d.device_id,3) ELSE d.device_id END, "
-        "d.retention_started_at FROM devices d "
-        "WHERE d.retention_started_at < ?1 AND NOT EXISTS "
-        "(SELECT 1 FROM device_presence p WHERE p.device_id = d.device_id)) "
-        "SELECT e.device_id FROM expired e "
-        "WHERE NOT EXISTS (SELECT 1 FROM device_presence live "
-        "WHERE live.device_id IN (e.device_id, 'C-' || e.device_id) "
-        "AND (live.online != 0 OR live.updated_at >= ?1)) "
-        // An old clone alone cannot prove the age of a base credential whose
-        // own presence was removed by an older server or a history cleanup.
-        "AND NOT EXISTS (SELECT 1 FROM devices d "
-        "WHERE d.device_id IN (e.device_id, 'C-' || e.device_id) "
-        "AND d.retention_started_at >= ?1 AND NOT EXISTS "
-        "(SELECT 1 FROM device_presence p WHERE p.device_id = d.device_id)) "
-        "AND NOT EXISTS (SELECT 1 FROM remote_control_sessions s "
-        "WHERE s.normalized_host_id = e.device_id "
-        "OR s.normalized_guest_id = e.device_id) "
-        "GROUP BY e.device_id ORDER BY MIN(e.expired_at), e.device_id LIMIT ?2;";
-    if (sqlite3_prepare_v2(db_, candidates, -1, &stmt, nullptr) != SQLITE_OK)
+    const auto candidates = kExpiredDeviceCandidates +
+        " ORDER BY MIN(e.expired_at), e.device_id LIMIT ?2";
+    if (sqlite3_prepare_v2(db_, candidates.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
       throw std::runtime_error(sqlite3_errmsg(db_));
     sqlite3_bind_int64(stmt, 1, cutoff);
     sqlite3_bind_int64(stmt, 2, static_cast<sqlite3_int64>(batch_size));

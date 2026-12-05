@@ -140,6 +140,9 @@ class DeviceDBManager {
                               const std::string& client_platform);
   bool RecordRuntimeHeartbeat();
   // Zero selects the environment default; nullopt means the read failed.
+  nlohmann::json ReadRuntimeOverrides();
+  bool WriteRuntimeOverrides(const nlohmann::json& overrides);
+  int64_t CountExpiredDevices(int retention_days);
   std::optional<int> ReadConnectionLimit();
   bool WriteConnectionLimit(int limit);
   // Calendar-day controller counts, available only through the admin API.

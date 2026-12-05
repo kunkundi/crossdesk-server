@@ -48,13 +48,27 @@ The dedicated listener has its own I/O thread, 16 connection slots and reserved 
 
 Open **Server resources** to see host and process CPU (100% per core for the process), available and total host memory, process RSS, default IPv4 interface traffic, open file descriptors and signaling connections. On Linux, host and network metrics reflect the namespaces visible to the service. Rates require two consecutive samples. Unavailable readings appear as `—`. Only authenticated admin responses include these metrics.
 
-Open **Settings → Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `CROSSDESK_MAX_CONNECTIONS`. **Use startup default** clears the override. The console reads back the effective limit from the running server and identifies its source as a saved override, a valid environment variable, or the built-in default when the variable is absent or invalid. It also indicates when the process file descriptor budget caps the limit. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit. The read-only advanced admission limits show the configured global handshake concurrency, per-IP concurrent and per-minute handshake limits, and total authentication queue capacity including active jobs. Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.
+Open **Settings → Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `CROSSDESK_MAX_CONNECTIONS`. **Use startup default** clears the override. The console reads back the effective limit from the running server and identifies its source as a saved override, a valid environment variable, or the built-in default when the variable is absent or invalid. It also indicates when the process file descriptor budget caps the limit. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit.
 
 If a full shared listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
 
 ```sh
 sqlite3 -cmd '.timeout 3000' /var/lib/crossdesk/db/crossdesk-server.db 'UPDATE server_runtime SET max_connections=22528 WHERE id=1;'
 ```
+
+### Runtime settings
+
+Each form shows effective values and their sources. Saving persists the edited fields in SQLite. **Use startup default** clears the overrides in that group and reapplies the current startup environment or built-in defaults. Reload the page if another administrator has changed the same group.
+
+| Page | What changes |
+| --- | --- |
+| Settings → Handshake limits | Global concurrency, per-IP concurrency and per-IP starts per minute apply at the next admission decision. The per-IP limits apply to sources with at least 20 failures and a failure rate above 80% in a one-minute window. |
+| Settings → Authentication queue | Set total and per-source outstanding requests, starts per minute per source, and the new request timeout. Accepted jobs keep their deadlines. Increasing the timeout can extend an active restart recovery window. Worker count is set at startup. |
+| Settings → ICE and TURN | Review the effective URLs by server group and their configuration source. Select **Edit addresses** (**Add address** for an empty list) to edit protocols, hosts, ports and TURN transports. Select both UDP and TCP for the same TURN host and port to publish two URLs, one for each transport. Compare the draft with the active list before saving or cancel the address edits. Expand the startup addresses when an override is active. TURN URLs in a group must use the same secret. New addresses and credential lifetimes apply at the next issuance. Known endpoints retain their deployment secrets and new endpoints use the deployment default. Coturn listener configuration remains a deployment setting. |
+| Settings → Admin sessions | New sessions take the configured lifetime of 1–168 hours. The default is 8 hours. |
+| Announcements → Announcement delivery | The interval applies when the next send is scheduled. |
+| Data management → Automatic cleanup | Change log and audit retention, offline identity retention and the cleanup interval. Before shortening offline retention, including a reset to a lower startup default, review the eligible identity count and confirm. The next cleanup checks eligibility again. |
+| Risk controls → Automatic password limits | Set source and source/destination failure limits (1–1,000 each) and initial and maximum cooldowns (1–86,400 seconds each). Existing counters and active cooldown deadlines are preserved. |
 
 ### Device risk controls
 

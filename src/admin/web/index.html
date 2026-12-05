@@ -98,6 +98,7 @@
               <p id="announcement-error" class="error" role="alert"></p>
             </form>
           </div>
+          <section class="panel settings-panel runtime-panel" data-runtime-group="announcements"></section>
         </section>
         <div id="dashboard-error" class="error refresh-error" role="alert"></div>
         <section id="overview" class="hidden" data-page="overview" aria-labelledby="overview-title">
@@ -399,6 +400,7 @@
             <div class="table-wrap"><table class="risk-table"><thead><tr><th data-i18n="Target">Target</th><th data-i18n="Status">Status</th><th data-i18n="Failures / threshold">Failures / threshold</th><th data-i18n="Remaining wait">Remaining wait</th><th data-i18n="Reason">Reason</th><th data-i18n="Action">Action</th></tr></thead><tbody id="risk-rows"></tbody></table></div>
             <div class="risk-pager"><span id="risk-page-info" class="muted"></span><div><button id="risk-prev" type="button" data-i18n="Previous">Previous</button><button id="risk-next" type="button" data-i18n="Next">Next</button></div></div>
           </section>
+          <section class="panel settings-panel runtime-panel" data-runtime-group="risk"></section>
         </section>
         <section id="data-page" class="hidden" data-page="data" aria-labelledby="data-title">
           <div class="page-heading">
@@ -474,59 +476,105 @@
               </div>
             </div>
           </section>
+          <section class="panel settings-panel runtime-panel" data-runtime-group="retention"></section>
         </section>
         <section class="settings-page hidden" data-page="settings" aria-labelledby="settings-title">
           <div class="page-heading">
             <h1 id="settings-title" data-i18n="Settings">Settings</h1>
           </div>
-          <section class="panel settings-panel" aria-labelledby="refresh-preferences-title">
-            <h2 id="refresh-preferences-title" data-i18n="Refresh preferences">Refresh preferences</h2>
-            <p class="section-description" data-i18n="Refresh preferences apply to Overview and Server resources in this browser.">Refresh preferences apply to Overview and Server resources in this browser.</p>
-            <label class="refresh-setting">
-              <span data-i18n="Auto-refresh">Auto-refresh</span>
-              <input type="checkbox" id="settings-auto-refresh">
-            </label>
-            <label class="refresh-setting">
-              <span data-i18n="Refresh interval">Refresh interval</span>
-              <select id="settings-refresh-interval" disabled>
-                <option value="5" data-i18n="{seconds}s" data-i18n-values='{"seconds":5}'>5s</option>
-                <option value="10" data-i18n="{seconds}s" data-i18n-values='{"seconds":10}'>10s</option>
-                <option value="15" data-i18n="{seconds}s" data-i18n-values='{"seconds":15}'>15s</option>
-                <option value="30" data-i18n="{seconds}s" data-i18n-values='{"seconds":30}'>30s</option>
-                <option value="60" data-i18n="{seconds}s" data-i18n-values='{"seconds":60}'>60s</option>
-              </select>
-            </label>
-            <p id="settings-status" role="status"></p>
-          </section>
-          <section id="capacity-settings" class="panel settings-panel" aria-labelledby="capacity-title" hidden>
-            <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
-            <p class="section-description" data-i18n="Changes take effect immediately on this signaling server.">Changes take effect immediately on this signaling server.</p>
-            <dl class="settings-values">
-              <div><dt data-i18n="Effective connection limit">Effective connection limit</dt><dd id="capacity-effective">—</dd></div>
-              <div><dt data-i18n="Configuration source">Configuration source</dt><dd id="capacity-source">—</dd></div>
-            </dl>
-            <p id="capacity-current"></p>
-            <p id="capacity-fd-limit" class="section-description hidden" data-i18n="The process file descriptor budget limits the effective value.">The process file descriptor budget limits the effective value.</p>
-            <form id="capacity-form">
-              <label class="capacity-field" for="capacity-input">
-                <span data-i18n="New connection limit">New connection limit</span>
-                <input id="capacity-input" type="number" min="1" step="1" required>
+          <div class="settings-tabs" role="tablist" aria-labelledby="settings-title">
+            <button id="tab-access" type="button" role="tab" aria-selected="true" aria-controls="settings-access" data-i18n="Access &amp; auth">Access &amp; auth</button>
+            <button id="tab-ice" type="button" role="tab" aria-selected="false" aria-controls="settings-ice" tabindex="-1">ICE / TURN</button>
+            <button id="tab-preferences" type="button" role="tab" aria-selected="false" aria-controls="settings-preferences" tabindex="-1" data-i18n="Admin preferences">Admin preferences</button>
+          </div>
+          <div id="settings-access" class="settings-group" role="tabpanel" aria-labelledby="tab-access">
+            <section id="capacity-settings" class="panel settings-panel" aria-labelledby="capacity-title" hidden>
+              <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
+              <p id="capacity-hint" class="section-description" data-i18n="This limit takes effect immediately. Existing signaling connections stay open, and new connections are admitted while the total is below the limit.">This limit takes effect immediately. Existing signaling connections stay open, and new connections are admitted while the total is below the limit.</p>
+              <div class="capacity-layout">
+                <dl class="capacity-values">
+                  <div><dt data-i18n="Effective connection limit">Effective connection limit</dt><dd id="capacity-effective">—</dd><dd id="capacity-source">—</dd></div>
+                  <div><dt data-i18n="Startup default">Startup default</dt><dd id="capacity-startup">—</dd></div>
+                  <div><dt data-i18n="Maximum allowed">Maximum allowed</dt><dd id="capacity-ceiling">—</dd></div>
+                </dl>
+                <form id="capacity-form">
+                  <label class="capacity-field" for="capacity-input">
+                    <span data-i18n="New connection limit">New connection limit</span>
+                    <input id="capacity-input" type="number" min="1" step="1" aria-describedby="capacity-hint" required>
+                  </label>
+                  <div class="settings-actions">
+                    <button type="submit" class="primary" data-i18n="Apply limit">Apply limit</button>
+                    <button type="button" id="capacity-default" data-i18n="Use startup default">Use startup default</button>
+                  </div>
+                </form>
+              </div>
+              <p id="capacity-fd-limit" class="section-description hidden"></p>
+              <p id="capacity-status" role="status"></p>
+            </section>
+            <section class="panel settings-panel runtime-panel" data-runtime-group="admission"></section>
+            <section class="panel settings-panel runtime-panel" data-runtime-group="authentication"></section>
+          </div>
+          <div id="settings-ice" class="settings-group" role="tabpanel" aria-labelledby="tab-ice" hidden>
+            <section class="panel settings-panel runtime-panel" data-runtime-group="ice"></section>
+            <template id="ice-group-template">
+              <section class="ice-draft-group">
+                <div class="ice-heading">
+                  <h4></h4>
+                  <button type="button" class="ice-remove-group" data-i18n="Remove group">Remove group</button>
+                </div>
+                <div class="ice-rows"></div>
+                <button type="button" class="ice-add-url" data-i18n="Add address">Add address</button>
+              </section>
+            </template>
+            <template id="ice-row-template">
+              <div class="ice-row">
+                <label>
+                  <span data-i18n="Protocol">Protocol</span>
+                  <select class="ice-scheme" aria-describedby="ice-scheme-hint"><option value="stun">STUN</option><option value="turn">TURN</option></select>
+                </label>
+                <label class="ice-host-field">
+                  <span data-i18n="Host or IP address">Host or IP address</span>
+                  <input class="ice-host" type="text" aria-describedby="ice-host-hint" required
+                         pattern="\s*([A-Za-z0-9._\-]+|\[[A-Za-z0-9:.%_\-]*:[A-Za-z0-9:.%_\-]+\]|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(%[A-Za-z0-9._\-]+)?)\s*"
+                         autocomplete="off" spellcheck="false" dir="ltr">
+                </label>
+                <label><span data-i18n="Port">Port</span><input class="ice-port" type="number" min="1" max="65535" step="1" value="3478" aria-describedby="ice-port-hint" required></label>
+                <div class="ice-transports" role="group" aria-label="Transport" data-i18n-aria-label="Transport" aria-describedby="ice-transport-hint">
+                  <span data-i18n="Transport">Transport</span>
+                  <div class="ice-transport-options">
+                    <label><input type="checkbox" value="udp" aria-describedby="ice-transport-hint" checked> UDP</label>
+                    <label><input type="checkbox" value="tcp" aria-describedby="ice-transport-hint"> TCP</label>
+                  </div>
+                  <span class="ice-no-transport">—</span>
+                </div>
+                <button type="button" class="ice-remove-url" data-i18n="Remove address">Remove address</button>
+              </div>
+            </template>
+          </div>
+          <div id="settings-preferences" class="settings-group" role="tabpanel" aria-labelledby="tab-preferences" hidden>
+            <section class="panel settings-panel" aria-labelledby="refresh-preferences-title">
+              <h2 id="refresh-preferences-title" data-i18n="Refresh preferences">Refresh preferences</h2>
+              <p class="section-description" data-i18n="Refresh preferences apply to Overview and Server resources in this browser.">Refresh preferences apply to Overview and Server resources in this browser.</p>
+              <label class="refresh-setting">
+                <span id="auto-refresh-label" data-i18n="Auto-refresh">Auto-refresh</span>
+                <input type="checkbox" id="settings-auto-refresh" aria-labelledby="auto-refresh-label" aria-describedby="auto-refresh-hint">
+                <small class="setting-hint" id="auto-refresh-hint" data-i18n="Update monitoring data while the page is visible. When this is off, use the Refresh button.">Update monitoring data while the page is visible. When this is off, use the Refresh button.</small>
               </label>
-              <button type="submit" class="primary" data-i18n="Apply limit">Apply limit</button>
-              <button type="button" id="capacity-default" data-i18n="Use startup default">Use startup default</button>
-            </form>
-            <p id="capacity-status" role="status"></p>
-          </section>
-          <section id="admission-settings" class="panel settings-panel" aria-labelledby="admission-title" hidden>
-            <h2 id="admission-title" data-i18n="Advanced admission limits (read-only)">Advanced admission limits (read-only)</h2>
-            <dl class="settings-values">
-              <div><dt data-i18n="Concurrent handshakes">Concurrent handshakes</dt><dd data-admission-limit="max_handshakes">—</dd></div>
-              <div><dt data-i18n="Concurrent handshakes per source IP">Concurrent handshakes per source IP</dt><dd data-admission-limit="source_handshake_concurrency">—</dd></div>
-              <div><dt data-i18n="Handshakes per minute per source IP">Handshakes per minute per source IP</dt><dd data-admission-limit="source_handshakes_per_minute">—</dd></div>
-              <div><dt data-i18n="Authentication queue capacity (including active jobs)">Authentication queue capacity (including active jobs)</dt><dd data-admission-limit="auth_queue_capacity">—</dd></div>
-            </dl>
-            <p class="section-description" data-i18n="Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.">Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.</p>
-          </section>
+              <label class="refresh-setting">
+                <span id="refresh-interval-label" data-i18n="Refresh interval">Refresh interval</span>
+                <select id="settings-refresh-interval" aria-labelledby="refresh-interval-label" aria-describedby="refresh-interval-hint" disabled>
+                  <option value="5" data-i18n="{seconds}s" data-i18n-values='{"seconds":5}'>5s</option>
+                  <option value="10" data-i18n="{seconds}s" data-i18n-values='{"seconds":10}'>10s</option>
+                  <option value="15" data-i18n="{seconds}s" data-i18n-values='{"seconds":15}'>15s</option>
+                  <option value="30" data-i18n="{seconds}s" data-i18n-values='{"seconds":30}'>30s</option>
+                  <option value="60" data-i18n="{seconds}s" data-i18n-values='{"seconds":60}'>60s</option>
+                </select>
+                <small class="setting-hint" id="refresh-interval-hint" data-i18n="Choose how often to fetch new data when auto-refresh is on. Shorter intervals send more requests.">Choose how often to fetch new data when auto-refresh is on. Shorter intervals send more requests.</small>
+              </label>
+              <p id="settings-status" role="status"></p>
+            </section>
+            <section class="panel settings-panel runtime-panel" data-runtime-group="session"></section>
+          </div>
         </section>
         <section id="about-page" class="hidden" data-page="about" aria-labelledby="about-title">
           <div class="page-heading">

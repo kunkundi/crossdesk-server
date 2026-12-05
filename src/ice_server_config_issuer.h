@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <nlohmann/json.hpp>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,7 +20,9 @@ class IceServerConfigIssuer {
  public:
   IceServerConfigIssuer(const nlohmann::json& servers,
                         const std::string& default_secret,
-                        uint32_t ttl_seconds);
+                        uint32_t ttl_seconds,
+                        const IceServerConfigIssuer* deployment = nullptr);
+  nlohmann::json PublicServers() const;
   nlohmann::json Issue(const std::string& recipient) const;
 
  private:
@@ -28,6 +31,7 @@ class IceServerConfigIssuer {
     std::optional<TurnCredentialIssuer> credentials;
   };
   std::vector<Server> servers_;
+  std::map<std::string, std::string> turn_secrets_;
   uint32_t ttl_seconds_;
 };
 

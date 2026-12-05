@@ -62,6 +62,9 @@ class DeviceAuthLimiter {
     uint8_t operations = 0;
   };
   std::vector<Entry> Snapshot();
+  void SetFailurePolicy(size_t source, size_t target, std::chrono::seconds initial,
+                        std::chrono::seconds maximum);
+  std::pair<size_t, size_t> Thresholds();
   void Clear(bool source, const std::string& target);
   void ClearMatching(const std::function<bool(bool, const std::string&)>& matches);
   Result Verify(const std::string& source, const std::string& target,
@@ -85,7 +88,8 @@ class DeviceAuthLimiter {
               Operation operation);
 
   Now now_;
-  const size_t source_failure_limit_, target_failure_limit_;
+  size_t source_failure_limit_, target_failure_limit_;
+  std::chrono::seconds initial_backoff_{kInitialBackoff}, max_backoff_{kMaxBackoff};
   const Policy policy_;
   std::mutex mutex_;
   Buckets sources_, targets_;
@@ -104,6 +108,10 @@ class CredentialWorkLimiter {
       throw std::invalid_argument("Credential source limit must be positive");
   }
   int Admit(const std::string& source);
+  void SetSourceLimit(size_t limit) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    source_limit_ = limit;
+  }
 
  private:
   struct Window {
@@ -112,7 +120,7 @@ class CredentialWorkLimiter {
   };
   DeviceAuthLimiter::Now now_;
   std::mutex mutex_;
-  const size_t source_limit_;
+  size_t source_limit_;
   DeviceAuthLimiter::Clock::time_point next_cleanup_{};
   std::unordered_map<std::string, Window> sources_;
 };

@@ -18,7 +18,6 @@
 
 namespace {
 
-constexpr int kDefaultTurnCredentialTtlSeconds = 3600;
 constexpr auto kDiagnosticInterval = std::chrono::seconds(60);
 constexpr auto kDiagnosticWarningInterval = std::chrono::seconds(30);
 
@@ -38,34 +37,6 @@ int EnvMillis(const char* name, int fallback, int min_value, int max_value) {
 std::string EnvString(const char* name) {
   const char* raw = std::getenv(name);
   return raw ? raw : "";
-}
-
-std::shared_ptr<IceServerConfigIssuer> CreateIceServerConfigIssuer() {
-  const auto text = EnvString("CROSSDESK_ICE_SERVERS");
-  json servers = json::array();
-  if (!text.empty()) {
-    servers = json::parse(text, nullptr, false);
-    if (servers.is_discarded())
-      throw std::invalid_argument("Invalid CROSSDESK_ICE_SERVERS JSON");
-  } else {
-    auto host = EnvString("COTURN_PUBLIC_HOST");
-    if (host.empty()) host = EnvString("EXTERNAL_IP");
-    if (!host.empty()) {
-      if (host.find(':') != std::string::npos && host.front() != '[')
-        host = "[" + host + "]";
-      const auto endpoint =
-          host + ":" + std::to_string(EnvMillis("COTURN_PORT", 3478, 1, 65535));
-      servers.push_back({{"urls", {"stun:" + endpoint}}});
-      if (!EnvString("COTURN_AUTH_SECRET").empty())
-        servers.push_back({{"urls",
-                            {"turn:" + endpoint + "?transport=udp",
-                             "turn:" + endpoint + "?transport=tcp"}}});
-    }
-  }
-  return std::make_shared<IceServerConfigIssuer>(
-      servers, EnvString("COTURN_AUTH_SECRET"),
-      EnvMillis("COTURN_CREDENTIAL_TTL_SECONDS",
-                kDefaultTurnCredentialTtlSeconds, 60, 86400));
 }
 
 void SetJsonResponse(server::connection_ptr con,
@@ -131,9 +102,7 @@ SignalServer::SignalServer(uint16_t port)
 
 SignalServer::SignalServer(uint16_t port, std::string certs_dir,
                            std::string db_path)
-    : port_(port), certs_dir_(std::move(certs_dir)),
-      announcement_interval_ms_(
-          EnvMillis("CROSSDESK_ANNOUNCEMENT_INTERVAL_MS", 250, 10, 60000)) {
+    : port_(port), certs_dir_(std::move(certs_dir)) {
   LOG_INFO(
       "Starting CrossDesk Signaling Server on port {}, certs_dir: {}, "
       "db_path: {}",
@@ -145,14 +114,18 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   }
   DevicePassword::CheckSupport();
   credential_worker_count_ = EnvMillis("CROSSDESK_AUTH_WORKERS", 2, 1, 32);
-  credential_timeout_seconds_ =
-      EnvMillis("CROSSDESK_AUTH_TIMEOUT_SECONDS", 600, 15, 900);
-  const auto credential_capacity =
-      EnvMillis("CROSSDESK_AUTH_QUEUE_CAPACITY", 4096, 1, 16384);
-  const auto source_capacity =
-      EnvMillis("CROSSDESK_AUTH_SOURCE_CAPACITY", 256, 1, 4096);
-  const auto source_rate =
-      EnvMillis("CROSSDESK_AUTH_SOURCE_PER_MINUTE", 60, 1, 6000);
+  const auto retention = RetentionPolicy::FromEnvironment();
+  auto routes = std::make_shared<SessionRoutes>();
+  device_db_manager_ = std::make_unique<DeviceDBManager>(
+      db_path, DeviceDBManager::OpenMode::ReadWrite, routes);
+  runtime_settings_ = std::make_unique<RuntimeSettings>(*device_db_manager_, retention);
+  const auto settings = runtime_settings_->Current();
+  const auto& values = settings->values;
+  credential_timeout_seconds_ = values.at("auth_timeout_seconds");
+  const int credential_capacity = values.at("auth_queue_capacity");
+  const int source_capacity = values.at("auth_source_capacity");
+  const int source_rate = values.at("auth_source_per_minute");
+  announcement_interval_ms_ = values.at("announcement_interval_ms");
   credential_queue_ = std::make_unique<CredentialQueue>(
       credential_worker_count_, credential_capacity, source_capacity);
   LOG_INFO("Credential capacity: workers={} outstanding_limit={} "
@@ -201,9 +174,6 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   });
 
   transmission_manager_ = std::make_shared<TransmissionManager>(false);
-  auto routes = std::make_shared<SessionRoutes>();
-  device_db_manager_ = std::make_unique<DeviceDBManager>(
-      db_path, DeviceDBManager::OpenMode::ReadWrite, routes);
   notification_service_ = std::make_unique<NotificationService>(db_path);
   notification_read_service_ = std::make_unique<NotificationService>(
       db_path, NotificationStore::OpenMode::ReadOnly);
@@ -211,6 +181,8 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       notification_service_->PublicCatalog());
   notification_service_->SetPublicChangeCallback(
       [this] { QueueAnnouncementNotifications(); });
+  recovery_started_ = Clock::now();
+  recovery_cleanup_due_ = recovery_started_ + std::chrono::seconds(std::max(120, credential_timeout_seconds_ + 15));
   session_recovery_ = std::make_unique<SessionRecovery>(db_path,
       device_db_manager_.get(), transmission_manager_,
       [this](websocketpp::connection_hdl hdl, json msg) { SendMsg(hdl, std::move(msg)); },
@@ -235,7 +207,7 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       });
   signal_negotiation_ = std::make_unique<SignalNegotiation>(
       transmission_manager_, device_db_manager_.get(), nullptr,
-      CreateIceServerConfigIssuer(), nullptr, source_rate);
+      settings->issuer, nullptr, source_rate);
   signal_negotiation_->SetSessionRecovery(session_recovery_.get());
   signal_negotiation_->SetSendMsgCallback(std::bind(&SignalServer::SendMsg,
                                                     this, std::placeholders::_1,
@@ -282,17 +254,15 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   if (!saved_limit) throw std::runtime_error("Cannot read connection limit");
   override_limit_ = *saved_limit;
   max_connections_ = override_limit_ ? static_cast<size_t>(override_limit_) : environment_limit_;
-  max_handshakes_ = EnvMillis("CROSSDESK_MAX_HANDSHAKES", 128, 1, 4096);
-  max_source_handshakes_ =
-      EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY", 16, 1, 4096);
-  source_handshakes_per_minute_ =
-      EnvMillis("CROSSDESK_HANDSHAKE_SOURCE_PER_MINUTE", 120, 20, 60000);
-  admin_read_controller_->SetAdmissionSettings(
-      {{"max_handshakes", max_handshakes_},
-       {"source_handshake_concurrency", max_source_handshakes_},
-       {"source_handshakes_per_minute", source_handshakes_per_minute_},
-       {"auth_queue_capacity", credential_capacity}},
-      env_limit > 0);
+  max_handshakes_ = values.at("max_handshakes");
+  max_source_handshakes_ = values.at("source_handshake_concurrency");
+  source_handshakes_per_minute_ = values.at("source_handshakes_per_minute");
+  admin_read_controller_->SetEnvironmentLimitSource(env_limit > 0);
+  admin_read_controller_->SetRuntimeSettings(runtime_settings_.get());
+  admin_controller_->SetRuntimeSettings(runtime_settings_.get(),
+      [this](const std::string& group, const RuntimeSettings::State& state) { ApplySettings(group, state); });
+  ApplySettings("session", *settings);
+  ApplySettings("risk", *settings);
   auto on_error = [this](std::exception_ptr error) { WorkerFailed(error); };
   application_worker_ =
       std::make_unique<BoundedExecutor>(
@@ -389,6 +359,52 @@ void SignalServer::RetryAccept() {
     accept_retry_pending_ = false;
     if (!ec) AcceptNext();
   });
+}
+
+void SignalServer::ApplySettings(const std::string& group, const RuntimeSettings::State& state) {
+  const auto& v = state.values;
+  if (group == "admission") {
+    server_.get_io_service().post([this, global = v.at("max_handshakes").get<size_t>(),
+        concurrent = v.at("source_handshake_concurrency").get<size_t>(),
+        rate = v.at("source_handshakes_per_minute").get<size_t>()] {
+      max_handshakes_ = global;
+      max_source_handshakes_ = concurrent;
+      source_handshakes_per_minute_ = rate;
+      WakeAccept();
+    });
+  } else if (group == "announcements") {
+    server_.get_io_service().post([this, interval = v.at("announcement_interval_ms").get<int>()] {
+      announcement_interval_ms_ = interval;
+    });
+  } else if (group == "authentication") {
+    const size_t capacity = v.at("auth_queue_capacity");
+    credential_queue_->SetLimits(capacity, v.at("auth_source_capacity"));
+    application_worker_->SetCapacity(std::max<size_t>(1024, capacity));
+    signal_negotiation_->SetCredentialRate(v.at("auth_source_per_minute"));
+    credential_timeout_seconds_ = v.at("auth_timeout_seconds");
+    const int window = std::max(120, credential_timeout_seconds_ + 15);
+    if (!recovery_cleanup_done_ && Clock::now() < recovery_cleanup_due_) {
+      const auto due = recovery_started_ + std::chrono::seconds(window);
+      if (due > recovery_cleanup_due_) {
+        session_recovery_->ExtendWindow(std::chrono::duration_cast<std::chrono::seconds>(
+            due - recovery_cleanup_due_).count());
+        recovery_cleanup_due_ = due;
+      }
+    }
+  } else if (group == "risk") {
+    signal_negotiation_->AuthLimiter()->SetFailurePolicy(v.at("source_failures"),
+        v.at("pair_failures"), std::chrono::seconds(v.at("initial_cooldown_seconds").get<int>()),
+        std::chrono::seconds(v.at("max_cooldown_seconds").get<int>()));
+  } else if (group == "session") {
+    admin_auth_->SetSessionTtl(std::chrono::hours(v.at("admin_session_hours").get<int>()));
+  } else if (group == "ice") {
+    signal_negotiation_->SetIceIssuer(state.issuer);
+  } else if (group == "retention") {
+    server_.get_io_service().post([this] {
+      ++retention_generation_;
+      next_metadata_cleanup_ = next_log_cleanup_ = {};
+    });
+  }
 }
 
 void SignalServer::ApplyConnectionLimit(int override_limit) {
@@ -1087,7 +1103,7 @@ bool SignalServer::SubmitHttp(AdminHttpRequest request, HttpRoute route,
   const bool dedicated = route == HttpRoute::DedicatedAdmin;
   const auto path = request.resource.substr(0, request.resource.find('?'));
   // Login and logout only need AdminAuth. Keep them off the signaling writer.
-  const bool reader = !admin || request.method != "POST" ||
+  const bool reader = !admin || request.method != "POST" || path == "/api/admin/settings/retention-preview" ||
                       (dedicated && (path == "/api/admin/login" ||
                                      path == "/api/admin/logout"));
   const bool public_worker = !admin && public_stats_worker_;
@@ -1174,31 +1190,35 @@ void SignalServer::ScheduleRuntimeHeartbeat() {
   });
 }
 
-void SignalServer::ScheduleRecoveredSessionCleanup() {
-  server_.set_timer(
-      std::max(120, credential_timeout_seconds_ + 15) * 1000,
-      [this](websocketpp::lib::error_code ec) {
-        if (ec || stopping_) return;
-        if (!application_worker_->Submit(
-                [this] {
-                  const auto pruned =
-                      transmission_manager_->PruneDisconnectedTransmissions();
-                  LOG_INFO(
-                      "Pruned {} disconnected restored remote control "
-                      "connection(s)",
-                      pruned);
-                },
-                true))
-          throw std::runtime_error("Cannot enqueue recovered session cleanup");
-      });
+void SignalServer::ScheduleRecoveredSessionCleanup(Clock::time_point deadline) {
+  const auto delay = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+  server_.set_timer(std::max<int64_t>(0, delay.count()), [this](websocketpp::lib::error_code ec) {
+    if (ec || stopping_) return;
+    if (!application_worker_->Submit([this] {
+          // A longer request timeout may have extended the window while this timer ran.
+          if (Clock::now() < recovery_cleanup_due_) {
+            server_.get_io_service().post([this, due = recovery_cleanup_due_] {
+              if (!stopping_) ScheduleRecoveredSessionCleanup(due);
+            });
+            return;
+          }
+          const auto pruned = transmission_manager_->PruneDisconnectedTransmissions();
+          LOG_INFO("Pruned {} disconnected restored remote control connection(s)", pruned);
+          recovery_cleanup_done_ = true;
+        }, true))
+      throw std::runtime_error("Cannot enqueue recovered session cleanup");
+  });
 }
 
 void SignalServer::ScheduleRetentionCleanup() {
   if (stopping_) return;
   const auto now = Clock::now();
+  const auto generation = retention_generation_;
   if (!metadata_cleanup_pending_ && now >= next_metadata_cleanup_) {
-    metadata_cleanup_pending_ = application_worker_->Submit([this] {
-      int retry_seconds = retention_policy_.interval_seconds;
+    metadata_cleanup_pending_ = application_worker_->Submit([this, generation] {
+      const auto settings = runtime_settings_->Current();
+      const auto& policy = settings->retention;
+      int retry_seconds = policy.interval_seconds;
       try {
         const auto temporary = device_db_manager_->CleanupTemporaryControllers();
         for (const auto& id : temporary.device_ids)
@@ -1207,18 +1227,18 @@ void SignalServer::ScheduleRetentionCleanup() {
           LOG_INFO("Temporary controller cleanup: devices={} associations={} credentials={}",
                    temporary.devices, temporary.associations, temporary.credentials);
         const auto result = device_db_manager_->CleanupExpiredDevices(
-            retention_policy_.offline_days);
+            policy.offline_days);
         for (const auto& id : result.device_ids) {
           presence_manager_->ForgetOfflineDeviceData(id);
           signal_negotiation_->ForgetPasswordChangeResults(id);
         }
         const bool more_audit = device_db_manager_->CleanupAdminDataAudit(
-            retention_policy_.log_days);
+            policy.log_days);
         if (result.devices || result.associations || result.credentials)
           LOG_INFO("Retention cleanup: devices={} associations={} credentials={} "
                    "offline_days={}",
                    result.devices, result.associations, result.credentials,
-                   retention_policy_.offline_days);
+                   policy.offline_days);
         // The network maintenance timer already spaces batches five seconds
         // apart; adding another delay can miss the next tick.
         if (temporary.more || result.more || more_audit) retry_seconds = 0;
@@ -1228,29 +1248,33 @@ void SignalServer::ScheduleRetentionCleanup() {
         LOG_ERROR("Device retention cleanup failed; retrying: {}", e.what());
         retry_seconds = 60;
       }
-      server_.get_io_service().post([this, retry_seconds] {
+      server_.get_io_service().post([this, generation, retry_seconds] {
         metadata_cleanup_pending_ = false;
-        next_metadata_cleanup_ = Clock::now() + std::chrono::seconds(retry_seconds);
+        if (generation == retention_generation_)
+          next_metadata_cleanup_ = Clock::now() + std::chrono::seconds(retry_seconds);
       });
     });
   }
   if (!log_cleanup_pending_ && now >= next_log_cleanup_) {
-    log_cleanup_pending_ = maintenance_worker_->Submit([this] {
-      int retry_seconds = retention_policy_.interval_seconds;
+    log_cleanup_pending_ = maintenance_worker_->Submit([this, generation] {
+      const auto settings = runtime_settings_->Current();
+      const auto& policy = settings->retention;
+      int retry_seconds = policy.interval_seconds;
       try {
-        const auto removed = CleanupExpiredLogs(retention_policy_.log_days);
+        const auto removed = CleanupExpiredLogs(policy.log_days);
         if (removed)
           LOG_INFO("Retention cleanup: log_files={} log_days={}", removed,
-                   retention_policy_.log_days);
+                   policy.log_days);
       } catch (const std::bad_alloc&) {
         throw;
       } catch (const std::exception& e) {
         LOG_ERROR("Log retention cleanup failed; retrying: {}", e.what());
         retry_seconds = 60;
       }
-      server_.get_io_service().post([this, retry_seconds] {
+      server_.get_io_service().post([this, generation, retry_seconds] {
         log_cleanup_pending_ = false;
-        next_log_cleanup_ = Clock::now() + std::chrono::seconds(retry_seconds);
+        if (generation == retention_generation_)
+          next_log_cleanup_ = Clock::now() + std::chrono::seconds(retry_seconds);
       });
     });
   }
@@ -1417,20 +1441,21 @@ void SignalServer::Run() {
            configured_max_connections, max_connections_, fd_usage_.open,
            fd_usage_.soft_limit, fd_reserve_, max_handshakes_, kListenBacklog,
            SourceTrackingLimit());
+  const auto settings = runtime_settings_->Current();
   LOG_INFO("Retention policy: log_days={} offline_days={} interval_seconds={} "
-           "device_credentials=expire_with_device", retention_policy_.log_days,
-           retention_policy_.offline_days, retention_policy_.interval_seconds);
+           "device_credentials=expire_with_device", settings->retention.log_days,
+           settings->retention.offline_days, settings->retention.interval_seconds);
   if (max_connections_ < configured_max_connections)
     LOG_WARN("Configured connection capacity reduced by process nofile limit: "
              "configured={} effective={} fd_soft_limit={}",
              configured_max_connections, max_connections_, fd_usage_.soft_limit);
   PublishAdminCapacity();
+  ScheduleRecoveredSessionCleanup(recovery_cleanup_due_);
   StartAdminListener();
   AcceptNext();
   ScheduleMaintenance();
   ScheduleLoopMonitor();
   ScheduleCredentialPump();
-  ScheduleRecoveredSessionCleanup();
   LOG_INFO("Signal server listening on port [{}], waiting for connections...",
            port_);
   // Never stop/re-listen a used endpoint on exception. Unknown exceptions,

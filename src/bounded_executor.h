@@ -7,6 +7,7 @@
 #ifndef _BOUNDED_EXECUTOR_H_
 #define _BOUNDED_EXECUTOR_H_
 
+#include <algorithm>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -23,7 +24,7 @@ class BoundedExecutor {
                   std::function<void(std::exception_ptr)> on_error,
                   size_t admin_capacity = 0)
       : capacity_(capacity),
-        reserve_(reserve),
+        peak_capacity_(capacity), reserve_(reserve),
         admin_capacity_(admin_capacity),
         on_error_(std::move(on_error)),
         thread_([this] { Run(); }) {}
@@ -33,7 +34,7 @@ class BoundedExecutor {
 
   bool Submit(std::function<void()> job, bool lifecycle = false) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (stopping_ || jobs_.size() >= capacity_ + (lifecycle ? reserve_ : 0))
+    if (stopping_ || jobs_.size() >= (lifecycle ? peak_capacity_ + reserve_ : capacity_))
       return false;
     jobs_.push_back(std::move(job));
     cv_.notify_one();
@@ -47,6 +48,11 @@ class BoundedExecutor {
     return true;
   }
   // Existing owners can still require cleanup after admission is reduced.
+  void SetCapacity(size_t capacity) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    capacity_ = capacity;
+    peak_capacity_ = std::max(peak_capacity_, capacity);
+  }
   void GrowLifecycleReserve(size_t reserve) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (reserve > reserve_) reserve_ = reserve;
@@ -85,7 +91,7 @@ class BoundedExecutor {
       }
     }
   }
-  const size_t capacity_;
+  size_t capacity_, peak_capacity_;
   size_t reserve_;
   const size_t admin_capacity_;
   std::function<void(std::exception_ptr)> on_error_;
