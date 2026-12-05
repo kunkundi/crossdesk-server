@@ -17,7 +17,10 @@
           <img class="brand-mark" src="/admin/assets/crossdesk-logo.png" alt="" width="30" height="30">
           <div class="brand-copy">
             <span class="brand-name">CrossDesk</span>
-            <span class="brand-caption" data-i18n="Server admin">Server admin</span>
+            <div class="brand-meta">
+              <span class="brand-caption" data-i18n="Server admin">Server admin</span>
+              <span id="server-version" class="server-version">{{SERVER_VERSION}}</span>
+            </div>
           </div>
         </div>
         <div class="header-context">
@@ -72,10 +75,6 @@
           <span data-i18n="About">About</span>
         </a>
       </div>
-      <div class="rail-foot">
-        <div>CrossDesk Server</div>
-        <div id="server-version" class="version">{{SERVER_VERSION}}</div>
-      </div>
     </nav>
     <main id="main-content" tabindex="-1">
       <section id="auth-loading" class="auth-loading" role="status">
@@ -94,7 +93,7 @@
                 <h1 data-i18n="Server admin console">Server admin console</h1>
               </div>
             </div>
-            <div class="login-meta">v{{SERVER_VERSION}}</div>
+            <div class="login-meta">{{SERVER_VERSION}}</div>
           </aside>
           <div class="login-main">
             <form id="login-form" class="login-card">
@@ -115,11 +114,11 @@
       <section id="login-view" class="login hidden" aria-labelledby="login-title"></section>
       <section id="dashboard-view" class="hidden">
         <section class="hidden" data-page="announcements" aria-labelledby="announcements-title">
-          <div class="page-heading">
+          <div class="page-heading heading-with-action">
             <h1 id="announcements-title" data-i18n="Announcements">Announcements</h1>
             <button id="announcement-new" type="button" data-i18n="New announcement">New announcement</button>
+            <p class="section-description" data-i18n="Published announcements reach all clients. Editing or republishing makes them unread again.">Published announcements reach all clients. Editing or republishing makes them unread again.</p>
           </div>
-          <p class="section-description" data-i18n="Published announcements reach all clients. Editing or republishing makes them unread again.">Published announcements reach all clients. Editing or republishing makes them unread again.</p>
           <div class="announcement-layout">
             <div class="panel announcement-list-panel">
               <div id="announcement-list"></div>
@@ -425,10 +424,10 @@
           </div>
         </section>
         <section id="risk-page" class="hidden" data-page="risk" aria-labelledby="risk-title">
-          <div class="page-heading">
-            <div><h1 id="risk-title" data-i18n="Risk controls">Risk controls</h1>
-              <p class="section-description" data-i18n="Restrict password attempts by source. Signature logins and existing sessions stay available.">Restrict password attempts by source. Signature logins and existing sessions stay available.</p></div>
+          <div class="page-heading heading-with-action">
+            <h1 id="risk-title" data-i18n="Risk controls">Risk controls</h1>
             <button id="risk-refresh" type="button" data-i18n="Refresh">Refresh</button>
+            <p class="section-description" data-i18n="Restrict password attempts by source. Signature logins and existing sessions stay available.">Restrict password attempts by source. Signature logins and existing sessions stay available.</p>
           </div>
           <div class="risk-summary" aria-live="polite">
             <div class="panel"><span data-i18n="Matching records">Matching records</span><strong id="risk-total">—</strong></div>
@@ -683,7 +682,6 @@
           <span>
             CrossDesk
             <span data-i18n="Administration">Administration</span>
-            <span class="footer-version"> · v{{SERVER_VERSION}}</span>
           </span>
           <span id="duration-note" class="hidden" data-i18n="Durations update every second while this page is visible.">Durations update every second while this page is visible.</span>
         </footer>

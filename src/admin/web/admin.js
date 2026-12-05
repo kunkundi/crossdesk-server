@@ -1762,6 +1762,7 @@
 
     function renderAnnouncements() {
       const list = announcementElement('list');
+      const focusedId = document.activeElement?.dataset.announcementId;
       list.replaceChildren();
       if (!announcementItems.length) {
         const empty = document.createElement('p');
@@ -1770,6 +1771,7 @@
       for (const item of announcementItems) {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'announcement-item';
+        button.dataset.announcementId = String(item.id);
         button.disabled = announcementBusy;
         button.setAttribute('aria-pressed', String(item.id === announcementEditing.id));
         const top = document.createElement('span'); top.className = 'announcement-item-top';
@@ -1785,6 +1787,7 @@
         top.append(title, badge);
         button.append(top, meta, excerpt);
         button.addEventListener('click', () => editAnnouncement(item)); list.append(button);
+        if (button.dataset.announcementId === focusedId) button.focus({preventScroll: true});
       }
       announcementElement('prev').disabled = announcementBusy || announcementOffset === 0;
       announcementElement('next').disabled = announcementBusy || announcementOffset + 20 >= announcementTotal;
