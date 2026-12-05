@@ -9,22 +9,26 @@ Device registration, presence, remote-session signaling, and temporary TURN cred
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[Deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+[Deploy without Docker](docs/NATIVE_EN.md) · [Docker Compose deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
 
 ## Components and capabilities
 
 | Component | Responsibility |
 | --- | --- |
 | CrossDesk Server | WSS signaling, device identities and password verification, presence, session coordination, and temporary TURN credentials |
-| Coturn | Relays media and data when clients cannot connect directly; runs in a separate container |
+| Coturn | Relays media and data when clients cannot connect directly. Runs as a system service or a separate container. |
 | SQLite | Stores device records, presence, and active session information |
 | Web admin dashboard | Online/daily activity metrics, client/session management, device-data queries, export, and cleanup |
 
 Clients try P2P connections and use TURN when needed. The current [Compose deployment](compose.yaml) and [CI](.github/workflows/build.yml) target **Linux amd64 / arm64**. Release images use Ubuntu 22.04 as their runtime environment.
 
+## Deploy without Docker
+
+Linux amd64 and arm64 hosts can run the release binary directly. Signaling defaults to `9090/TCP`. Install the matching binary and dashboard files, prepare the certificate, and start the server with systemd. Coturn provides relay service. Nginx can serve signaling on your domain over port 443. [Installation and verification guide](docs/NATIVE_EN.md)
+
 <a id="run-services"></a>
 
-## Quick deployment
+## Quick deployment with Docker Compose
 
 Use a **Linux amd64 / arm64** server with Docker Engine and the Compose plugin. The deployment uses host networking. Download `compose.yaml` and `env.example` from the **same [Release](https://github.com/kunkundi/crossdesk-server/releases)** into a dedicated directory, then run:
 

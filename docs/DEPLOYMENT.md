@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [English](DEPLOYMENT_EN.md)
 
-[部署服务](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
+[无 Docker 部署](NATIVE.md) · [Docker Compose 部署](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
 
 ## 运行服务
 

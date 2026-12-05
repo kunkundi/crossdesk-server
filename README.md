@@ -9,22 +9,26 @@
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[部署服务](#运行服务) · [连接客户端](#clients) · [管理后台](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
+[无 Docker 部署](docs/NATIVE.md) · [Docker Compose 部署](#运行服务) · [连接客户端](#clients) · [管理后台](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
 
 ## 组件与能力
 
 | 组件 | 职责 |
 | --- | --- |
 | CrossDesk Server | WSS 信令、设备身份与密码验证、在线状态、会话协调、临时 TURN 凭据 |
-| Coturn | 在客户端无法直连时中继媒体与数据；由独立容器运行 |
+| Coturn | 在客户端无法直连时中继媒体与数据，可作为系统服务或独立容器运行 |
 | SQLite | 保存设备记录、在线状态及活动会话信息 |
 | Web 管理后台 | 在线与日活指标、客户端与会话管理，设备数据查询 / 导出 / 清理 |
 
 客户端优先尝试 P2P 直连，必要时通过 TURN 中继。当前 [Compose](compose.yaml) 和 [CI](.github/workflows/build.yml) 面向 **Linux amd64 / arm64**；发布镜像以 Ubuntu 22.04 为运行环境。
 
+## 不用 Docker 部署
+
+Linux amd64 / arm64 可以直接运行发布版二进制，默认信令端口为 `9090/TCP`。按教程安装同一版本的程序和后台网页、准备证书，再用 systemd 启动。需要中继时配置 Coturn，已有 Nginx 可通过域名和 443 转发信令。[完整安装与验证步骤](docs/NATIVE.md)
+
 <a id="运行服务"></a>
 
-## 快速部署
+## 使用 Docker Compose 快速部署
 
 准备安装了 Docker Engine 与 Compose 插件的 **Linux amd64 / arm64** 服务器，部署使用 host 网络。从**同一 [Release](https://github.com/kunkundi/crossdesk-server/releases)** 下载 `compose.yaml` 和 `env.example` 到独立部署目录，执行：
 
