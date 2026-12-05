@@ -15,6 +15,12 @@
 #include "log/log.h"
 #include "signal_server.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <filesystem>
+#include <system_error>
+#endif
+
 namespace {
 
 uint16_t ParsePort(const std::string& port) {
@@ -39,18 +45,26 @@ uint16_t ParsePort(const std::string& port) {
 
 int main(int argc, char* argv[]) {
   std::string port = "9090";
-  std::string log_dir = "/var/log/crossdesk";
-  std::string certs_dir = "/var/lib/crossdesk/certs";
-  std::string db_path = "/var/lib/crossdesk/db/crossdesk-server.db";
-
   if (argc > 1) {
     port = argv[1];
   }
 
-  InitLogger(log_dir);
-
   try {
-    SignalServer s(ParsePort(port), certs_dir, db_path);
+#ifdef _WIN32
+    // Keep library paths relative (and ASCII) even in a Unicode install path.
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
+                                            static_cast<DWORD>(executable.size()));
+    if (!length || length == executable.size())
+      throw std::system_error(GetLastError(), std::system_category(),
+                              "Locate crossdesk_server.exe");
+    executable.resize(length);
+    std::filesystem::current_path(std::filesystem::path(executable).parent_path());
+    InitLogger("logs");
+#else
+    InitLogger("/var/log/crossdesk");
+#endif
+    SignalServer s(ParsePort(port));
     s.Run();
   } catch (std::exception& e) {
     std::cerr << "Fatal error: " << e.what() << std::endl;

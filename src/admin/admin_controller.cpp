@@ -216,8 +216,12 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
   if (env_root && *env_root) {
     roots.emplace_back(env_root);
   }
+#ifdef _WIN32
+  roots.emplace_back("admin");
+#else
   roots.emplace_back("/crossdesk-server/admin");
   roots.emplace_back("/usr/share/crossdesk/admin");
+#endif
   roots.emplace_back("src/admin/web");
   roots.emplace_back("../src/admin/web");
   std::error_code ec;

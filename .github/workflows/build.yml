@@ -93,6 +93,27 @@ jobs:
           path: ./dist/${{ matrix.artifact_name }}
           compression-level: 0
 
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: xmake-io/github-action-setup-xmake@3a1a5dddfc7fa625d9a698738334bf55655a861a # v1.2.5
+        with:
+          xmake-version: '3.1.1'
+      - name: Build Windows x64 release
+        run: |
+          xmake f -p windows -a x64 -m release --runtimes=MT -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          xmake b -y crossdesk_server
+      - name: Package Windows deployment
+        run: ./windows/package.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk_server-windows-x64
+          path: build/crossdesk_server-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
   docker-build-check:
     if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name != github.event.repository.default_branch }}
     needs: [validate-deployment, build]
@@ -290,7 +311,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, docker-manifest]
+    needs: [build, build-windows, docker-manifest]
     runs-on: ubuntu-22.04
 
     steps:
@@ -303,6 +324,12 @@ jobs:
           pattern: crossdesk_server-linux-*
           path: dist
           merge-multiple: true
+
+      - name: Download Windows package
+        uses: actions/download-artifact@v4
+        with:
+          name: crossdesk_server-windows-x64
+          path: dist
 
       - name: Prepare deployment assets
         shell: bash
@@ -321,6 +348,7 @@ jobs:
           files: |
             dist/crossdesk_server-linux-amd64
             dist/crossdesk_server-linux-arm64
+            dist/crossdesk_server-windows-x64.zip
             dist/compose.yaml
             dist/env.example
           generate_release_notes: true

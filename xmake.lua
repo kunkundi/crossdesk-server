@@ -14,7 +14,8 @@ add_defines("ASIO_STANDALONE", "ASIO_HAS_STD_TYPE_TRAITS",
     "ASIO_HAS_STD_SYSTEM_ERROR", "SIGNAL_LOGGER")
 
 if is_os("windows") then
-    add_defines("_WEBSOCKETPP_CPP11_INTERNAL_")
+    add_defines("_WEBSOCKETPP_CPP11_INTERNAL_", "NOMINMAX")
+    add_cxxflags("/utf-8", {tools = "cl"})
     add_links("ws2_32", "Bcrypt")
 elseif is_os("linux") then 
     add_links("pthread")

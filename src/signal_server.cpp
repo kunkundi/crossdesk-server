@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <limits>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 #include "common.h"
@@ -120,9 +121,13 @@ void RestorePersistedRemoteControlSessions(
 
 }  // namespace
 
-SignalServer::SignalServer()
-    : SignalServer(9090, "/var/lib/crossdesk/certs",
+SignalServer::SignalServer(uint16_t port)
+#ifdef _WIN32
+    : SignalServer(port, "certs", "db/crossdesk-server.db") {}
+#else
+    : SignalServer(port, "/var/lib/crossdesk/certs",
                    "/var/lib/crossdesk/db/crossdesk-server.db") {}
+#endif
 
 SignalServer::SignalServer(uint16_t port, std::string certs_dir,
                            std::string db_path)
@@ -1300,13 +1305,27 @@ void SignalServer::Run() {
   acceptor_ =
       std::make_unique<asio::ip::tcp::acceptor>(server_.get_io_service());
   acceptor_->open(asio::ip::tcp::v4());
+#ifdef _WIN32
+  // Windows SO_REUSEADDR permits a second listener on the same endpoint.
+  const BOOL exclusive = TRUE;
+  if (setsockopt(acceptor_->native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+                 reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0)
+    throw std::system_error(WSAGetLastError(), std::system_category(),
+                            "Set exclusive signaling port");
+#else
   acceptor_->set_option(asio::ip::tcp::acceptor::reuse_address(true));
+#endif
   acceptor_->bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port_));
   // Absorb restart bursts in the kernel while keeping TLS handshakes bounded.
   // The OS may clamp this request to its own listen queue limit.
   acceptor_->listen(kListenBacklog);
   signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
       server_.get_io_service(), SIGINT, SIGTERM);
+#ifdef _WIN32
+  signals_->add(SIGBREAK);
+  // SSH and other launchers may pass on their ignore-Ctrl+C flag.
+  SetConsoleCtrlHandler(nullptr, FALSE);
+#endif
   signals_->async_wait([this](websocketpp::lib::error_code ec, int) {
     if (!ec) Stop();
   });

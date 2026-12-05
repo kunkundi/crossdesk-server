@@ -9,7 +9,7 @@ Device registration, presence, remote-session signaling, and temporary TURN cred
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[Deploy without Docker](docs/NATIVE_EN.md) · [Docker Compose deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+[Windows x64 deployment](docs/WINDOWS_EN.md) · [Linux without Docker](docs/NATIVE_EN.md) · [Docker Compose deployment](#run-services) · [Client setup](#clients) · [Admin dashboard](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
 
 ## Components and capabilities
 
@@ -20,9 +20,11 @@ Device registration, presence, remote-session signaling, and temporary TURN cred
 | SQLite | Stores device records, presence, and active session information |
 | Web admin dashboard | Online/daily activity metrics, client/session management, device-data queries, export, and cleanup |
 
-Clients try P2P connections and use TURN when needed. The current [Compose deployment](compose.yaml) and [CI](.github/workflows/build.yml) target **Linux amd64 / arm64**. Release images use Ubuntu 22.04 as their runtime environment.
+Clients try P2P connections and use TURN when needed. [Compose](compose.yaml) targets Linux amd64 and arm64 with an Ubuntu 22.04 runtime. [CI](.github/workflows/build.yml) also builds a standalone Windows x64 ZIP.
 
 ## Deploy without Docker
+
+On **Windows x64**, extract the package and run `crossdesk_server.exe`. It serves signaling and the bundled dashboard on TCP 9090 by default. Native Coturn can run on the same host for relayed connections. [Windows installation, certificates and relay](docs/WINDOWS_EN.md)
 
 Linux amd64 and arm64 hosts can run the release binary directly. Signaling defaults to `9090/TCP`. Install the matching binary and dashboard files, prepare the certificate, and start the server with systemd. Coturn provides relay service. Nginx can serve signaling on your domain over port 443. [Installation and verification guide](docs/NATIVE_EN.md)
 

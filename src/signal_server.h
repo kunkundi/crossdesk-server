@@ -52,7 +52,7 @@ typedef websocketpp::lib::shared_ptr<websocketpp::lib::asio::ssl::context>
 
 class SignalServer {
  public:
-  SignalServer();
+  explicit SignalServer(uint16_t port = 9090);
   SignalServer(uint16_t port, std::string certs_dir, std::string db_path);
   ~SignalServer();
 

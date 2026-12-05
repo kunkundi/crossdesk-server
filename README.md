@@ -9,7 +9,7 @@
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[无 Docker 部署](docs/NATIVE.md) · [Docker Compose 部署](#运行服务) · [连接客户端](#clients) · [管理后台](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
+[Windows x64 部署](docs/WINDOWS.md) · [Linux 无 Docker 部署](docs/NATIVE.md) · [Docker Compose 部署](#运行服务) · [连接客户端](#clients) · [管理后台](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
 
 ## 组件与能力
 
@@ -20,9 +20,11 @@
 | SQLite | 保存设备记录、在线状态及活动会话信息 |
 | Web 管理后台 | 在线与日活指标、客户端与会话管理，设备数据查询 / 导出 / 清理 |
 
-客户端优先尝试 P2P 直连，必要时通过 TURN 中继。当前 [Compose](compose.yaml) 和 [CI](.github/workflows/build.yml) 面向 **Linux amd64 / arm64**；发布镜像以 Ubuntu 22.04 为运行环境。
+客户端优先尝试 P2P 直连，必要时通过 TURN 中继。[Compose](compose.yaml) 支持 Linux amd64 / arm64，镜像运行环境为 Ubuntu 22.04。[CI](.github/workflows/build.yml) 还会构建独立的 Windows x64 压缩包。
 
 ## 不用 Docker 部署
+
+**Windows x64** 可解压运行 `crossdesk_server.exe`，默认使用 TCP 9090。管理后台随包提供，需要中继时可另行启动 Windows 版 Coturn。[Windows 安装、证书与中继配置](docs/WINDOWS.md)
 
 Linux amd64 / arm64 可以直接运行发布版二进制，默认信令端口为 `9090/TCP`。按教程安装同一版本的程序和后台网页、准备证书，再用 systemd 启动。需要中继时配置 Coturn，已有 Nginx 可通过域名和 443 转发信令。[完整安装与验证步骤](docs/NATIVE.md)
 

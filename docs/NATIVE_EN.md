@@ -4,7 +4,7 @@
 
 Run the released signaling server directly on Ubuntu 22.04 with systemd. Complete the first three steps to connect clients. Add [Coturn](#turn) when peers cannot connect directly. To reuse an existing HTTPS endpoint, follow the [Nginx setup](#nginx).
 
-The release provides Linux amd64 and arm64 binaries. There is currently no Windows Server package. If an older Linux distribution reports a missing `GLIBC_*` or `GLIBCXX_*` version, use a compatible Linux host or follow the [source build guide](DEPLOYMENT_EN.md#build) on the target system.
+The release provides Linux amd64 and arm64 binaries. Windows x64 has a separate [native deployment guide](WINDOWS_EN.md). If an older Linux distribution reports a missing `GLIBC_*` or `GLIBCXX_*` version, use a compatible Linux host or follow the [source build guide](DEPLOYMENT_EN.md#build) on the target system.
 
 ## 1. Install matching server and dashboard files
 

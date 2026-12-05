@@ -1,0 +1,21 @@
+# Replace all three placeholders before starting Coturn.
+listening-ip=LOCAL_IP
+relay-ip=LOCAL_IP
+external-ip=PUBLIC_IP/LOCAL_IP
+listening-port=3478
+min-port=50000
+max-port=60000
+realm=crossdesk
+fingerprint
+use-auth-secret
+static-auth-secret=SHARED_SECRET
+no-tls
+no-dtls
+no-cli
+no-multicast-peers
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=100.100.100.200
+log-file=stdout

@@ -17,6 +17,11 @@ mkdir -p "$OUTPUT_DIR"
 
 # 切换到输出目录
 cd "$OUTPUT_DIR"
+OUTPUT_DIR="$(pwd)"
+# Git for Windows otherwise converts the OpenSSL subject into a drive path.
+if [[ -n "${MSYSTEM:-}" ]]; then
+    export MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}/C="
+fi
 
 # 文件名（使用完整路径）
 ROOT_KEY="$OUTPUT_DIR/api.crossdesk.cn_root.key"
@@ -35,7 +40,9 @@ echo "Generating root private key..."
 openssl genrsa -out "$ROOT_KEY" 4096
 
 echo "Generating self-signed root certificate..."
-openssl req -x509 -new -nodes -key "$ROOT_KEY" -sha256 -days 3650 -out "$ROOT_CERT" -subj "$SUBJ"
+openssl req -x509 -new -nodes -key "$ROOT_KEY" -sha256 -days 3650 -out "$ROOT_CERT" \
+  -subj "$SUBJ Root CA" -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" -addext "subjectKeyIdentifier=hash"
 
 # 2. 生成服务器私钥
 echo "Generating server private key..."
@@ -63,6 +70,8 @@ CN = $SERVER_IP
 
 [ req_ext ]
 basicConstraints = critical,CA:FALSE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
 subjectAltName = IP:$SERVER_IP

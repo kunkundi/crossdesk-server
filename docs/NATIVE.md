@@ -4,7 +4,7 @@
 
 在 Ubuntu 22.04 上可用 systemd 直接运行发布版信令服务。完成前 3 步即可连接客户端，两端无法直连时再配置 [Coturn 中继](#turn)。已有域名和 HTTPS 入口可接入 [Nginx](#nginx)。
 
-发布页提供 Linux amd64 和 arm64 二进制，目前没有 Windows Server 安装包。较老系统如提示缺少 `GLIBC_*` 或 `GLIBCXX_*`，可使用兼容的 Linux 主机，或按[源码构建指南](DEPLOYMENT.md#build)在目标系统编译。
+发布页提供 Linux amd64 和 arm64 二进制，Windows x64 请参阅 [Windows 原生部署](WINDOWS.md)。较老系统如提示缺少 `GLIBC_*` 或 `GLIBCXX_*`，可使用兼容的 Linux 主机，或按[源码构建指南](DEPLOYMENT.md#build)在目标系统编译。
 
 ## 1. 安装同一版本的程序和网页文件
 

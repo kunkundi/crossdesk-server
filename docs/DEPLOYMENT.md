@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md) · [English](DEPLOYMENT_EN.md)
 
-[无 Docker 部署](NATIVE.md) · [Docker Compose 部署](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
+[Windows x64](WINDOWS.md) · [Linux 无 Docker 部署](NATIVE.md) · [Docker Compose 部署](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
 
 ## 运行服务
 
@@ -202,7 +202,7 @@ xmake f -c -m release -y
 xmake b -vy crossdesk_server
 ```
 
-首次构建前需确保 `xmake --version` 可用。其他系统的源码配置见 [xmake.lua](../xmake.lua)，当前发布流程只提供 Linux 二进制与容器镜像。切换 Debug 使用 `xmake f -m debug`；`xmake r -d crossdesk_server` 表示使用调试器运行。
+首次构建前需确保 `xmake --version` 可用。其他系统的源码配置见 [xmake.lua](../xmake.lua)，Windows x64 的构建、打包和运行步骤见 [Windows 部署指南](WINDOWS.md)。切换 Debug 使用 `xmake f -m debug`；`xmake r -d crossdesk_server` 表示使用调试器运行。
 
 认证队列回归与旧协议 WSS 集成测试（需要 Python 3、`websockets>=15` 和 `openssl` 命令）：
 

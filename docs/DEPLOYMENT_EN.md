@@ -2,7 +2,7 @@
 
 [Project overview](../README_EN.md) · [中文](DEPLOYMENT.md)
 
-[Deploy without Docker](NATIVE_EN.md) · [Run with Docker Compose](#run-services) · [ICE endpoints](#ice) · [Certificates and clients](#clients) · [Status API](#stats) · [Build](#build)
+[Windows x64](WINDOWS_EN.md) · [Linux without Docker](NATIVE_EN.md) · [Run with Docker Compose](#run-services) · [ICE endpoints](#ice) · [Certificates and clients](#clients) · [Status API](#stats) · [Build](#build)
 
 ## Run services
 
@@ -202,7 +202,7 @@ xmake f -c -m release -y
 xmake b -vy crossdesk_server
 ```
 
-Ensure `xmake --version` works before the first build. See [xmake.lua](../xmake.lua) for other platform configurations; the current release workflow provides only Linux binaries and images. Select Debug with `xmake f -m debug`; `xmake r -d crossdesk_server` runs through a debugger.
+Ensure `xmake --version` works before the first build. See [xmake.lua](../xmake.lua) for other platform configurations. For Windows x64, see the [build and deployment instructions](WINDOWS_EN.md). Select Debug with `xmake f -m debug`; `xmake r -d crossdesk_server` runs through a debugger.
 
 Credential queue regression and legacy WSS integration tests require Python 3, `websockets>=15` and the `openssl` command:
 
