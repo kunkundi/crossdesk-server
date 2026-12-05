@@ -66,7 +66,7 @@ install -o root -g crossdesk -m 0640 /etc/letsencrypt/live/desk.example.com/priv
 
 ## 3. 启动服务并连接客户端
 
-如需管理后台，用 `editor /etc/crossdesk/server.env` 添加 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，每行写一项 `变量名=值`，使用自己的密码。留空时后台管理功能关闭。systemd 会从该文件读取配置。独立程序从命令行参数读取监听端口，下面使用默认的 `9090`。
+如需管理后台，用 `editor /etc/crossdesk/server.env` 添加 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，每行写一项 `变量名=值`，使用自己的密码。留空时后台管理功能关闭。systemd 会从该文件读取配置。独立程序从命令行参数读取监听端口，下面使用默认的 `9090`。可在同一环境文件设置 `CROSSDESK_ADMIN_PORT=9100` 启用[独立管理端口](ADMIN.md#separate-port)。
 
 ```bash
 cat >/etc/systemd/system/crossdesk-server.service <<'EOF'

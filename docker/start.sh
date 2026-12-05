@@ -5,8 +5,8 @@ set -e
 CROSSDESK_SERVER_PORT=${CROSSDESK_SERVER_PORT:-9090}
 # Optional admin dashboard environment variables:
 #   ADMIN_USERNAME and ADMIN_PASSWORD
-# If both are set, crossdesk-server enables /admin on the HTTPS port. The
-# values are inherited by the server process below.
+#   CROSSDESK_ADMIN_PORT and CROSSDESK_ADMIN_BIND (optional separate listener)
+# These values are inherited by the server process below.
 
 is_uint() {
   [[ "$1" =~ ^[0-9]+$ ]]

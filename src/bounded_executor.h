@@ -15,14 +15,16 @@
 #include <thread>
 #include <utility>
 
-// A single FIFO preserves login/logout and database write order. Reserved slots
-// are for lifecycle work only; callers must bound the number of live owners.
+// Signaling and lifecycle jobs keep their FIFO order on a single writer.
+// An optional separate FIFO admits management work even when signaling is full.
 class BoundedExecutor {
  public:
   BoundedExecutor(size_t capacity, size_t reserve,
-                  std::function<void(std::exception_ptr)> on_error)
+                  std::function<void(std::exception_ptr)> on_error,
+                  size_t admin_capacity = 0)
       : capacity_(capacity),
         reserve_(reserve),
+        admin_capacity_(admin_capacity),
         on_error_(std::move(on_error)),
         thread_([this] { Run(); }) {}
   ~BoundedExecutor() { Stop(); }
@@ -34,6 +36,13 @@ class BoundedExecutor {
     if (stopping_ || jobs_.size() >= capacity_ + (lifecycle ? reserve_ : 0))
       return false;
     jobs_.push_back(std::move(job));
+    cv_.notify_one();
+    return true;
+  }
+  bool SubmitAdmin(std::function<void()> job) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopping_ || admin_jobs_.size() >= admin_capacity_) return false;
+    admin_jobs_.push_back(std::move(job));
     cv_.notify_one();
     return true;
   }
@@ -53,14 +62,21 @@ class BoundedExecutor {
 
  private:
   void Run() {
+    bool prefer_admin = true;
     for (;;) {
       std::function<void()> job;
       {
         std::unique_lock<std::mutex> lock(mutex_);
-        cv_.wait(lock, [this] { return stopping_ || !jobs_.empty(); });
-        if (jobs_.empty()) return;
-        job = std::move(jobs_.front());
-        jobs_.pop_front();
+        cv_.wait(lock, [this] {
+          return stopping_ || !jobs_.empty() || !admin_jobs_.empty();
+        });
+        if (jobs_.empty() && admin_jobs_.empty()) return;
+        const bool admin =
+            !admin_jobs_.empty() && (prefer_admin || jobs_.empty());
+        auto& queue = admin ? admin_jobs_ : jobs_;
+        job = std::move(queue.front());
+        queue.pop_front();
+        prefer_admin = !admin;
       }
       try {
         job();
@@ -71,10 +87,11 @@ class BoundedExecutor {
   }
   const size_t capacity_;
   size_t reserve_;
+  const size_t admin_capacity_;
   std::function<void(std::exception_ptr)> on_error_;
   std::mutex mutex_;
   std::condition_variable cv_;
-  std::deque<std::function<void()>> jobs_;
+  std::deque<std::function<void()>> jobs_, admin_jobs_;
   bool stopping_ = false;
   std::thread thread_;
 };

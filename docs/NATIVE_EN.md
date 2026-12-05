@@ -68,6 +68,8 @@ install -o root -g crossdesk -m 0640 /etc/letsencrypt/live/desk.example.com/priv
 
 To enable the admin dashboard, open `editor /etc/crossdesk/server.env` and set both `ADMIN_USERNAME` and `ADMIN_PASSWORD`, using one `NAME=value` per line and your own password. Leave these unset to keep administration disabled. systemd reads the environment file. The standalone executable takes its port as a command-line argument. This service uses the default port, `9090`.
 
+You can set `CROSSDESK_ADMIN_PORT=9100` in the same environment file to enable a [separate admin listener](ADMIN_EN.md#separate-port).
+
 ```bash
 cat >/etc/systemd/system/crossdesk-server.service <<'EOF'
 [Unit]

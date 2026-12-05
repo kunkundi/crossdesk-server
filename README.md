@@ -78,7 +78,7 @@ sudo docker compose ps
 
 ## 后台管理
 
-在 `.env` 中**同时设置** `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，执行 `sudo docker compose up -d --no-build` 重新创建容器，然后打开 `https://你的服务器:9099/admin`。
+在 `.env` 中**同时设置** `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`，执行 `sudo docker compose up -d --no-build` 重新创建容器，然后打开 `https://你的服务器:9099/admin`。可选用[独立管理端口](docs/ADMIN.md#separate-port)，使信令连接满额时仍能登录后台。
 
 | 页面 | 用途 |
 | --- | --- |

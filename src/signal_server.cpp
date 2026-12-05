@@ -80,19 +80,6 @@ void SetJsonResponse(server::connection_ptr con,
   con->set_body(body.dump());
 }
 
-void SetAdminResponse(server::connection_ptr con,
-                      const AdminHttpResponse& response) {
-  con->set_status(
-      static_cast<websocketpp::http::status_code::value>(response.status));
-  if (!response.content_type.empty()) {
-    con->append_header("Content-Type", response.content_type);
-  }
-  for (const auto& header : response.headers) {
-    con->append_header(header.first, header.second);
-  }
-  con->set_body(response.body);
-}
-
 void RestorePersistedRemoteControlSessions(
     const std::shared_ptr<TransmissionManager>& transmission,
     DeviceDBManager* db, SessionRecovery* recovery) {
@@ -121,6 +108,19 @@ void RestorePersistedRemoteControlSessions(
 
 }  // namespace
 
+void SignalServer::SetAdminResponse(server::connection_ptr con,
+                                    const AdminHttpResponse& response) {
+  con->set_status(
+      static_cast<websocketpp::http::status_code::value>(response.status));
+  if (!response.content_type.empty()) {
+    con->append_header("Content-Type", response.content_type);
+  }
+  for (const auto& header : response.headers) {
+    con->append_header(header.first, header.second);
+  }
+  con->set_body(response.body);
+}
+
 SignalServer::SignalServer(uint16_t port)
 #ifdef _WIN32
     : SignalServer(port, "certs", "db/crossdesk-server.db") {}
@@ -139,6 +139,10 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       "db_path: {}",
       port_, certs_dir_, db_path);
 
+  if (!EnvString("CROSSDESK_ADMIN_PORT").empty()) {
+    admin_listener_ = std::make_unique<AdminListener>();
+    fd_reserve_ += kAdminConnections;
+  }
   DevicePassword::CheckSupport();
   credential_worker_count_ = EnvMillis("CROSSDESK_AUTH_WORKERS", 2, 1, 32);
   credential_timeout_seconds_ =
@@ -161,6 +165,14 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   server_.set_access_channels(websocketpp::log::alevel::none);
   server_.init_asio();
 
+  if (admin_listener_) {
+    server_.set_validate_handler([this](Hdl hdl) {
+      auto con = server_.get_con_from_hdl(hdl);
+      if (!AdminController::IsAdminRoute(con->get_resource())) return true;
+      con->set_status(websocketpp::http::status_code::not_found);
+      return false;
+    });
+  }
   server_.set_open_handler(
       std::bind(&SignalServer::OnOpen, this, std::placeholders::_1));
   server_.set_message_handler(std::bind(&SignalServer::OnMessage, this,
@@ -285,8 +297,18 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   application_worker_ =
       std::make_unique<BoundedExecutor>(
           std::max<size_t>(1024, credential_capacity),
-          max_connections_ + credential_worker_count_ + 4, on_error);
+          max_connections_ + credential_worker_count_ + 4, on_error,
+          admin_listener_ ? kAdminConnections : 0);
   admin_worker_ = std::make_unique<BoundedExecutor>(32, 0, on_error);
+  if (admin_listener_) {
+    public_stats_db_ = std::make_unique<DeviceDBManager>(
+        db_path, DeviceDBManager::OpenMode::ReadOnly, routes);
+    public_stats_controller_ = std::make_unique<AdminController>(
+        nullptr, presence_manager_.get(), transmission_manager_, public_stats_db_.get(),
+        nullptr, std::chrono::milliseconds(1000));
+    public_stats_controller_->SetSessionRecovery(session_recovery_.get());
+    public_stats_worker_ = std::make_unique<BoundedExecutor>(32, 0, on_error);
+  }
   // Descriptor headroom must remain observable during slow retention jobs.
   fd_sampler_ = std::make_unique<BoundedExecutor>(1, 0, on_error);
   maintenance_worker_ = std::make_unique<BoundedExecutor>(2, 0, on_error);
@@ -301,8 +323,10 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
 
 SignalServer::~SignalServer() {
   stopping_ = true;
+  StopAdminListener();
   // Join before any manager or endpoint is destroyed. Worker completions only
   // post back to the still-owned io_service; no worker accesses a connection.
+  if (public_stats_worker_) public_stats_worker_->Stop();
   if (admin_worker_) admin_worker_->Stop();
   for (auto& worker : credential_workers_) worker->Stop();
   if (application_worker_) application_worker_->Stop();
@@ -376,6 +400,7 @@ void SignalServer::ApplyConnectionLimit(int override_limit) {
            max_connections_, configured, effective, override_limit ? "override" : "environment");
   override_limit_ = override_limit;
   max_connections_ = effective;
+  PublishAdminCapacity();
   WakeAccept();
 }
 
@@ -499,6 +524,7 @@ void SignalServer::RefreshFileDescriptorSample() {
       // An accept resource error invalidates any sample already in flight.
       if (previous != fd_sampled_at_) return;
       fd_usage_ = usage;
+      PublishAdminCapacity();
       fd_sampled_at_ = started;
       // The OS may have counted any subset of the intervening accepts/closes.
       // Charge all intervening accepts, then track live socket deltas from here.
@@ -766,6 +792,7 @@ void SignalServer::AcceptNext() {
       state->id = next_connection_id_++;
       state->handle = con->get_handle();
       connections_.emplace(con->get_handle(), state);
+      PublishAdminCapacity();
       con->set_termination_handler([this](server::connection_ptr finished) {
         FinishConnection(finished);
       });
@@ -896,6 +923,7 @@ void SignalServer::FinishConnection(server::connection_ptr con) {
   state->pending_http.reset();
   pending_announcements_.erase(state->id);
   connections_.erase(it);
+  PublishAdminCapacity();
   WakeAccept();
 }
 
@@ -979,9 +1007,40 @@ bool SignalServer::OnHeartbeat(websocketpp::connection_hdl hdl, std::string) {
   if (it == connections_.end() || !it->second->alive) return false;
   auto& state = *it->second;
   state.last_heartbeat = Clock::now();
-  state.next_probe = state.last_heartbeat + std::chrono::seconds(state.heartbeat_seconds);
+  state.next_probe =
+      state.last_heartbeat + std::chrono::seconds(state.heartbeat_seconds);
   ++received_heartbeats_;
   return true;
+}
+
+AdminHttpRequest SignalServer::HttpRequest(const server::connection_ptr& con,
+                                           std::string source) {
+  return {con->get_request().get_method(),
+          con->get_resource(),
+          con->get_request_body(),
+          con->get_request_header("Cookie"),
+          con->get_request_header("X-CrossDesk-CSRF"),
+          con->get_request_header("Content-Type"),
+          std::move(source),
+          {}};
+}
+
+AdminConnectionCapacity SignalServer::ConnectionCapacity() const {
+  return {connections_.size(),
+          max_connections_,
+          override_limit_ ? static_cast<size_t>(override_limit_)
+                          : environment_limit_,
+          connection_ceiling_,
+          environment_limit_,
+          override_limit_ != 0,
+          fd_usage_.open,
+          fd_usage_.soft_limit};
+}
+
+void SignalServer::PublishAdminCapacity() {
+  if (!admin_listener_) return;
+  std::lock_guard<std::mutex> lock(admin_listener_->snapshot_mutex);
+  admin_listener_->capacity = ConnectionCapacity();
 }
 
 void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
@@ -991,84 +1050,102 @@ void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
   CompleteHandshake(it->second, true);
   const auto resource = con->get_resource();
   const bool admin = AdminController::IsAdminRoute(resource);
-  if (!admin && resource != "/stats" && resource != "/api/stats") {
+  if ((admin && admin_listener_) ||
+      (!admin && resource != "/stats" && resource != "/api/stats")) {
     SetJsonResponse(con, websocketpp::http::status_code::not_found,
                     {{"error", "not_found"}});
     return;
   }
-  AdminHttpRequest request{con->get_request().get_method(), resource,
-                           con->get_request_body(),
-                           con->get_request_header("Cookie"),
-                           con->get_request_header("X-CrossDesk-CSRF"),
-                           con->get_request_header("Content-Type"),
-                           it->second->source_address, {}};
-  if (admin) {
-    request.capacity = {connections_.size(), max_connections_,
-                        override_limit_ ? static_cast<size_t>(override_limit_) : environment_limit_,
-                        connection_ceiling_, environment_limit_, override_limit_ != 0,
-                        fd_usage_.open, fd_usage_.soft_limit};
-  }
+  auto request = HttpRequest(con, it->second->source_address);
+  if (admin) request.capacity = ConnectionCapacity();
   auto state = it->second;
   // Explicitly retain deferred connections: defer_http_response cancels the
   // library's handshake timer. Our deadline below bounds their lifetime.
   con->defer_http_response();
   state->pending_http = con;
   state->accepted = Clock::now();
-  const bool reader = !admin || request.method != "POST";
-  auto* worker = reader ? admin_worker_.get() : application_worker_.get();
-  if (!worker->Submit([this, hdl, state, request = std::move(request), admin,
-                       reader] {
-        if (!state->alive) return;
-        const auto started = Clock::now();
-        AdminHttpResponse response;
-        if (reader) {
-          const auto deadline =
-              started + std::chrono::milliseconds(http_timeout_ms_ / 2);
-          admin_read_db_->SetReadDeadline(deadline);
-          notification_read_service_->SetReadDeadline(deadline);
-        }
-        try {
-          if (admin) {
-            auto* controller = reader ? admin_read_controller_.get()
-                                      : admin_controller_.get();
-            response = controller->Handle(request);
-          } else {
-            response = {200,
-                        "application/json; charset=utf-8",
-                        {{"Cache-Control", "no-store"},
-                         {"Access-Control-Allow-Origin", "*"}},
-                        admin_read_controller_->GetPublicStats().dump()};
-          }
-        } catch (const std::bad_alloc&) {
-          throw;
-        } catch (...) {
-          response = {
-              500, "application/json", {}, "{\"error\":\"internal_error\"}"};
-        }
-        bool read_expired = false;
-        if (reader) {
-          const bool device_expired = admin_read_db_->ClearReadDeadline();
-          const bool notification_expired =
-              notification_read_service_->ClearReadDeadline();
-          read_expired = device_expired || notification_expired;
-        }
-        if (read_expired) {
-          admin_read_controller_->InvalidateStatsCache();
-          response = {503,
-                      "application/json",
-                      {{"Retry-After", "1"}},
-                      "{\"error\":\"query_timeout\"}"};
-        }
-        server_.get_io_service().post(
-            [this, hdl, response = std::move(response)]() mutable {
-              CompleteHttp(hdl, std::move(response));
-            });
-      })) {
+  if (!SubmitHttp(
+          std::move(request), admin ? HttpRoute::SharedAdmin : HttpRoute::PublicStats,
+          [state] { return state->alive.load(); },
+          [this, hdl](AdminHttpResponse response) {
+            server_.get_io_service().post(
+                [this, hdl, response = std::move(response)]() mutable {
+                  CompleteHttp(hdl, std::move(response));
+                });
+          })) {
     CompleteHttp(hdl, {503,
                        "application/json",
                        {{"Retry-After", "1"}},
                        "{\"error\":\"busy\"}"});
   }
+}
+
+bool SignalServer::SubmitHttp(AdminHttpRequest request, HttpRoute route,
+                              std::function<bool()> alive,
+                              std::function<void(AdminHttpResponse)> complete) {
+  const bool admin = route != HttpRoute::PublicStats;
+  const bool dedicated = route == HttpRoute::DedicatedAdmin;
+  const auto path = request.resource.substr(0, request.resource.find('?'));
+  // Login and logout only need AdminAuth. Keep them off the signaling writer.
+  const bool reader = !admin || request.method != "POST" ||
+                      (dedicated && (path == "/api/admin/login" ||
+                                     path == "/api/admin/logout"));
+  const bool public_worker = !admin && public_stats_worker_;
+  auto* worker = public_worker ? public_stats_worker_.get()
+                 : reader      ? admin_worker_.get()
+                               : application_worker_.get();
+  auto* read_db = public_worker ? public_stats_db_.get() : admin_read_db_.get();
+  auto* notifications =
+      reader && admin ? notification_read_service_.get() : nullptr;
+  auto* controller = public_worker ? public_stats_controller_.get()
+                     : reader      ? admin_read_controller_.get()
+                                   : admin_controller_.get();
+  auto job = [this, request = std::move(request), admin, reader, read_db,
+              notifications, controller, alive = std::move(alive),
+              complete = std::move(complete)] {
+    if (!alive()) return;
+    const auto started = Clock::now();
+    AdminHttpResponse response;
+    if (reader) {
+      const auto deadline =
+          started + std::chrono::milliseconds(http_timeout_ms_ / 2);
+      read_db->SetReadDeadline(deadline);
+      if (notifications) notifications->SetReadDeadline(deadline);
+    }
+    try {
+      if (admin) {
+        response = controller->Handle(request);
+      } else {
+        response = {200,
+                    "application/json; charset=utf-8",
+                    {{"Cache-Control", "no-store"},
+                     {"Access-Control-Allow-Origin", "*"}},
+                    controller->GetPublicStats().dump()};
+      }
+    } catch (const std::bad_alloc&) {
+      throw;
+    } catch (...) {
+      response = {
+          500, "application/json", {}, "{\"error\":\"internal_error\"}"};
+    }
+    bool read_expired = false;
+    if (reader) {
+      const bool device_expired = read_db->ClearReadDeadline();
+      const bool notification_expired =
+          notifications && notifications->ClearReadDeadline();
+      read_expired = device_expired || notification_expired;
+    }
+    if (read_expired) {
+      controller->InvalidateStatsCache();
+      response = {503,
+                  "application/json",
+                  {{"Retry-After", "1"}},
+                  "{\"error\":\"query_timeout\"}"};
+    }
+    complete(std::move(response));
+  };
+  return dedicated && !reader ? worker->SubmitAdmin(std::move(job))
+                              : worker->Submit(std::move(job));
 }
 
 void SignalServer::CompleteHttp(websocketpp::connection_hdl hdl,
@@ -1279,6 +1356,7 @@ void SignalServer::Stop() {
   if (stopping_.exchange(true)) return;
   server_.get_io_service().post([this] {
     LOG_INFO("Signal server shutdown requested");
+    StopAdminListener();
     application_worker_->Submit([this] {
       device_db_manager_->RecordRuntimeHeartbeat();
       LogCredentialDiagnostics();
@@ -1302,23 +1380,8 @@ void SignalServer::Run() {
   ReloadTlsContext();  // Invalid startup configuration is a process-level
                        // error.
   namespace asio = websocketpp::lib::asio;
-  acceptor_ =
-      std::make_unique<asio::ip::tcp::acceptor>(server_.get_io_service());
-  acceptor_->open(asio::ip::tcp::v4());
-#ifdef _WIN32
-  // Windows SO_REUSEADDR permits a second listener on the same endpoint.
-  const BOOL exclusive = TRUE;
-  if (setsockopt(acceptor_->native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
-                 reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0)
-    throw std::system_error(WSAGetLastError(), std::system_category(),
-                            "Set exclusive signaling port");
-#else
-  acceptor_->set_option(asio::ip::tcp::acceptor::reuse_address(true));
-#endif
-  acceptor_->bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port_));
-  // Absorb restart bursts in the kernel while keeping TLS handshakes bounded.
-  // The OS may clamp this request to its own listen queue limit.
-  acceptor_->listen(kListenBacklog);
+  acceptor_ = OpenListener(server_, Tcp::endpoint(Tcp::v4(), port_), kListenBacklog);
+  PrepareAdminListener();
   signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
       server_.get_io_service(), SIGINT, SIGTERM);
 #ifdef _WIN32
@@ -1361,6 +1424,8 @@ void SignalServer::Run() {
     LOG_WARN("Configured connection capacity reduced by process nofile limit: "
              "configured={} effective={} fd_soft_limit={}",
              configured_max_connections, max_connections_, fd_usage_.soft_limit);
+  PublishAdminCapacity();
+  StartAdminListener();
   AcceptNext();
   ScheduleMaintenance();
   ScheduleLoopMonitor();

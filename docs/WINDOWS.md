@@ -50,7 +50,7 @@ curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert 
 
 使用受信任的域名证书时，可直接打开 `https://你的域名:9090/stats`。成功时返回包含 `online_device_count` 的 JSON。为需要访问的客户端放通 Windows 防火墙和云安全组的 TCP 9090。在控制端、被控端的 **设置 → 常规 → 自建服务配置** 中填写相同主机及端口，启用并保存。
 
-要启用后台，启动前在相同 PowerShell 窗口设置以下变量，启动后访问 `https://你的主机:9090/admin`。服务直接读取进程环境变量。
+要启用后台，启动前在相同 PowerShell 窗口设置以下变量，启动后访问 `https://你的主机:9090/admin`。服务直接读取进程环境变量。如需[独立管理端口](ADMIN.md#separate-port)，可在启动前额外设置 `$env:CROSSDESK_ADMIN_PORT = '9100'`，默认仅监听回环地址。
 
 ```powershell
 $env:ADMIN_USERNAME = 'admin'

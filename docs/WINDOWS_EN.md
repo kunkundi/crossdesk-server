@@ -50,7 +50,7 @@ curl.exe --fail --retry 5 --retry-connrefused --ssl-revoke-best-effort --cacert 
 
 For a publicly trusted hostname, open `https://your-hostname:9090/stats`. The JSON response includes `online_device_count`. Allow the signaling port through Windows Firewall and the cloud security group for the required client networks. On both clients, open **Settings → General → Self-Hosted Config**, enter the same host and port, enable the setting and save.
 
-To enable the dashboard, set both variables below in the same PowerShell window before starting the server, then visit `https://your-host:9090/admin`. The process reads its environment directly.
+To enable the dashboard, set both variables below in the same PowerShell window before starting the server, then visit `https://your-host:9090/admin`. The process reads its environment directly. To use a [separate admin port](ADMIN_EN.md#separate-port), also set `$env:CROSSDESK_ADMIN_PORT = '9100'` before startup. It binds to loopback by default.
 
 ```powershell
 $env:ADMIN_USERNAME = 'admin'

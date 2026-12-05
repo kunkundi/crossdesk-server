@@ -77,7 +77,7 @@ In the desktop client, open **Settings → General → Self-Hosted Config**, ent
 
 ## Admin dashboard
 
-Set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, recreate the container with `sudo docker compose up -d --no-build`, then open `https://your-server:9099/admin`.
+Set **both** `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, recreate the container with `sudo docker compose up -d --no-build`, then open `https://your-server:9099/admin`. A [separate admin port](docs/ADMIN_EN.md#separate-port) keeps the dashboard accessible at the signaling connection limit.
 
 | Page | Purpose |
 | --- | --- |

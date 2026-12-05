@@ -35,6 +35,8 @@ Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中�
 | `CROSSDESK_DATA_DIR` | 数据与证书的宿主机目录，默认 `/var/lib/crossdesk` |
 | `CROSSDESK_LOG_DIR` | 业务日志的宿主机目录，默认 `/var/log/crossdesk` |
 
+可选用[独立管理端口](ADMIN.md#separate-port)，默认仅监听回环地址，无需对公网放行。
+
 分别运行两次下面的命令，将两个不同的输出填入上述两个密钥字段：
 
 ```bash

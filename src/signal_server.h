@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 #include <websocketpp/config/asio.hpp>
 #include <websocketpp/http/constants.hpp>
@@ -92,6 +93,43 @@ class SignalServer {
     bool credential_pending = false;
     std::deque<json> deferred_messages;
   };
+  using Tcp = websocketpp::lib::asio::ip::tcp;
+  using Hdl = websocketpp::connection_hdl;
+  static constexpr size_t kAdminConnections = 16;
+  struct AdminListener {
+    server endpoint;
+    std::unique_ptr<Tcp::acceptor> acceptor;
+    std::thread thread;
+    struct Client {
+      server::connection_ptr connection;
+      server::timer_ptr deadline;
+      std::shared_ptr<std::atomic<bool>> alive;
+    };
+    std::map<Hdl, Client, std::owner_less<Hdl>> clients;  // Admin I/O thread only.
+    bool accepting = false;
+    Clock::time_point next_accept_warning{};
+    std::mutex snapshot_mutex;
+    AdminConnectionCapacity capacity;
+  };
+  static std::unique_ptr<Tcp::acceptor> OpenListener(
+      server& endpoint, const Tcp::endpoint& address, int backlog);
+  void PrepareAdminListener();
+  void StartAdminListener();
+  void AcceptAdmin();
+  void OnAdminHttp(Hdl hdl);
+  void FinishAdminHttp(Hdl hdl, const AdminHttpResponse& response);
+  void StopAdminListener();
+  AdminConnectionCapacity ConnectionCapacity() const;
+  void PublishAdminCapacity();
+  static AdminHttpRequest HttpRequest(const server::connection_ptr& con,
+                                      std::string source);
+  static void SetAdminResponse(server::connection_ptr con,
+                               const AdminHttpResponse& response);
+  enum class HttpRoute { PublicStats, SharedAdmin, DedicatedAdmin };
+  bool SubmitHttp(AdminHttpRequest request, HttpRoute route,
+                  std::function<bool()> alive,
+                  std::function<void(AdminHttpResponse)> complete);
+  std::unique_ptr<AdminListener> admin_listener_;
   void AcceptNext();
   bool HandshakeLimitReached();
   void RetryAccept();
@@ -183,7 +221,7 @@ class SignalServer {
   size_t connection_ceiling_ = 65536;  // Fixed before any requests are served.
   int override_limit_ = 0;
   ServerResourceMonitor resource_monitor_;  // Used only on the admin read worker.
-  const size_t fd_reserve_ = 256;
+  size_t fd_reserve_ = 256;
   size_t max_handshakes_ = 128;
   std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>>
       pending_handshakes_;
@@ -251,6 +289,10 @@ class SignalServer {
   std::unique_ptr<AdminController> admin_controller_;
   std::unique_ptr<DeviceDBManager> admin_read_db_;
   std::unique_ptr<AdminController> admin_read_controller_;
+  // Split mode keeps public stats off the private read worker and its SQLite connection.
+  std::unique_ptr<DeviceDBManager> public_stats_db_;
+  std::unique_ptr<AdminController> public_stats_controller_;
+  std::unique_ptr<BoundedExecutor> public_stats_worker_;
 };
 
 #endif

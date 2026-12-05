@@ -2,7 +2,7 @@
 
 [Project overview](../README_EN.md) · [中文](ADMIN.md)
 
-[Enable the dashboard](#admin) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
+[Enable the dashboard](#admin) · [Separate admin port](#separate-port) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
 
 <a id="admin"></a>
 
@@ -20,13 +20,35 @@ Set both `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`, then run `sudo docker 
 
 Wide screens show a sidebar. On narrower screens, scroll the navigation bar horizontally to reach all pages. The navigation includes **Overview** (`/admin/overview`) for clients and active sessions, **Server resources** (`/admin/resources`) for host metrics, process metrics and connection limits, **Data management** (`/admin/data`) for querying, exporting and cleaning device records; **Risk controls** (`/admin/risk`) for password restrictions; **Announcements** (`/admin/announcements`) for editing and publishing announcements, **Settings** (`/admin/settings`) for refresh preferences and server connection limits, and **About** (`/admin/about`) for the server version, project description, license and project links. Each page supports direct links, reloads and browser back/forward navigation. If authentication is required, signing in opens the originally requested page. `/admin` continues to show the overview by default.
 
+<a id="separate-port"></a>
+
+### Separate admin port
+
+Keep the existing `.env` during an upgrade to keep both URLs unchanged. To isolate the dashboard, use the matching `compose.yaml` from a version supporting this feature. Keep the admin credentials and add these settings to `.env`.
+
+```dotenv
+CROSSDESK_ADMIN_PORT=9100
+CROSSDESK_ADMIN_BIND=127.0.0.1
+```
+
+Apply with `sudo docker compose up -d --no-build crossdesk-server`. For native installations, set the same variables in the service environment and restart the service. Restarting signaling briefly interrupts connections. Choose a port different from the signaling port. The bind address defaults to loopback and accepts a local IPv4 or IPv6 address. Invalid settings and bind failures stop startup. To restore the shared port, review your public access rules, clear `CROSSDESK_ADMIN_PORT` and restart.
+
+| Listener | Routes |
+| --- | --- |
+| Original signaling port | Client WSS and public `/stats` and `/api/stats`. HTTP requests for admin pages, assets and `/api/admin/*` return 404. |
+| Dedicated admin port | HTTPS dashboard, assets and admin API with the same login and CSRF checks. WebSocket upgrades are rejected. |
+
+Both ports use the same TLS certificate. Open `https://admin-host:9100/admin` through localhost, an SSH tunnel or a restricted management network, using a hostname covered by the certificate. With a reverse proxy, point the restricted admin entry point to the new port and keep the public signaling upstream unchanged. Verify that admin login works, and that the signaling port returns 404 for `/admin` and 200 for `/stats`.
+
+The dedicated listener has its own I/O thread, 16 connection slots and reserved capacity for management writes. Public stats and dashboard queries use separate read workers and SQLite connections. Operators can sign in, view resources and change the signaling limit even when signaling connections or handshakes reach capacity. Management writes run on the same writer as signaling state changes and must wait for the current operation. Host resource exhaustion, database stalls or load on the admin listener itself can still cause timeouts.
+
 ### Server resources and connection limits
 
 Open **Server resources** to see host and process CPU (100% per core for the process), available and total host memory, process RSS, default IPv4 interface traffic, open file descriptors and signaling connections. On Linux, host and network metrics reflect the namespaces visible to the service. Rates require two consecutive samples. Unavailable readings appear as `—`. Only authenticated admin responses include these metrics.
 
 Open **Settings → Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `CROSSDESK_MAX_CONNECTIONS`. **Use startup default** clears the override. The console reads back the effective limit from the running server and identifies its source as a saved override, a valid environment variable, or the built-in default when the variable is absent or invalid. It also indicates when the process file descriptor budget caps the limit. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit. The read-only advanced admission limits show the configured global handshake concurrency, per-IP concurrent and per-minute handshake limits, and total authentication queue capacity including active jobs. Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.
 
-If a full listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
+If a full shared listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
 
 ```sh
 sqlite3 -cmd '.timeout 3000' /var/lib/crossdesk/db/crossdesk-server.db 'UPDATE server_runtime SET max_connections=22528 WHERE id=1;'

@@ -35,6 +35,8 @@ Complete these values in a text editor and replace every example address. Public
 | `CROSSDESK_DATA_DIR` | Host data/certificate directory; defaults to `/var/lib/crossdesk` |
 | `CROSSDESK_LOG_DIR` | Host application-log directory; defaults to `/var/log/crossdesk` |
 
+The optional [separate admin port](ADMIN_EN.md#separate-port) binds to loopback by default and requires no public firewall rule.
+
 Run the following twice and use the two different outputs for the two secret fields above:
 
 ```bash

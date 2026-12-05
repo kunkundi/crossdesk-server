@@ -84,7 +84,7 @@ target("presence")
 target("server")
     set_kind("object")
     add_deps("log", "common", "negotiation", "presence", "admin", "notification")
-    add_files("src/signal_server.cpp", "src/resource_monitor.cpp")
+    add_files("src/signal_server.cpp", "src/signal_admin_listener.cpp", "src/resource_monitor.cpp")
 
 target("crossdesk_server")
     set_kind("binary")
