@@ -13,22 +13,11 @@
     <header class="app-header">
       <div class="header-inner">
         <div class="brand">
-          <img class="brand-mark" src="/admin/assets/crossdesk-logo.png" alt="" width="38" height="38">
-          <div>
-            <span class="brand-name">CrossDesk</span>
-            <span class="brand-caption" data-i18n="Administration">Administration</span>
-          </div>
+          <img class="brand-mark" src="/admin/assets/crossdesk-logo.png" alt="" width="30" height="30">
+          <span class="brand-name">CrossDesk</span>
+          <span class="brand-caption" data-i18n="Administration">Administration</span>
           <span id="server-version" class="server-version">{{SERVER_VERSION}}</span>
         </div>
-        <nav id="dashboard-nav" class="header-nav hidden" aria-label="Main navigation" data-i18n-aria-label="Main navigation">
-          <a href="/admin/overview" data-page-link="overview" data-i18n="Overview">Overview</a>
-          <a href="/admin/resources" data-page-link="resources" data-i18n="Server resources">Server resources</a>
-          <a href="/admin/data" data-page-link="data" data-i18n="Data management">Data management</a>
-          <a href="/admin/risk" data-page-link="risk" data-i18n="Risk controls">Risk controls</a>
-          <a href="/admin/announcements" data-page-link="announcements" data-i18n="Announcements">Announcements</a>
-          <a href="/admin/settings" data-page-link="settings" data-i18n="Settings">Settings</a>
-          <a href="/admin/about" data-page-link="about" data-i18n="About">About</a>
-        </nav>
         <div class="header-actions">
           <select id="language" aria-label="Language" data-i18n-aria-label="Language">
             <option value="zh">中文</option>
@@ -38,6 +27,24 @@
         </div>
       </div>
     </header>
+    <nav id="dashboard-nav" class="page-nav hidden" aria-label="Main navigation" data-i18n-aria-label="Main navigation">
+      <div class="nav-group" role="group" aria-labelledby="nav-monitoring">
+        <span id="nav-monitoring" class="nav-label" data-i18n="Monitoring">Monitoring</span>
+        <a href="/admin/overview" data-page-link="overview" data-i18n="Overview">Overview</a>
+        <a href="/admin/resources" data-page-link="resources" data-i18n="Server resources">Server resources</a>
+      </div>
+      <div class="nav-group" role="group" aria-labelledby="nav-management">
+        <span id="nav-management" class="nav-label" data-i18n="Management">Management</span>
+        <a href="/admin/data" data-page-link="data" data-i18n="Data management">Data management</a>
+        <a href="/admin/risk" data-page-link="risk" data-i18n="Risk controls">Risk controls</a>
+        <a href="/admin/announcements" data-page-link="announcements" data-i18n="Announcements">Announcements</a>
+      </div>
+      <div class="nav-group" role="group" aria-labelledby="nav-system">
+        <span id="nav-system" class="nav-label" data-i18n="System">System</span>
+        <a href="/admin/settings" data-page-link="settings" data-i18n="Settings">Settings</a>
+        <a href="/admin/about" data-page-link="about" data-i18n="About">About</a>
+      </div>
+    </nav>
     <main id="main-content" tabindex="-1">
       <section id="auth-loading" class="auth-loading" role="status">
         <span class="loading-spinner" aria-hidden="true"></span>
@@ -527,7 +534,6 @@
           </div>
           <div class="about-grid">
             <section class="panel about-card" aria-labelledby="about-product-title">
-              <span class="eyebrow" data-i18n="SERVER CONSOLE">SERVER CONSOLE</span>
               <h2 id="about-product-title">CrossDesk Server</h2>
               <p class="about-description" data-i18n="Device registration, client presence and remote session services for CrossDesk.">Device registration, client presence and remote session services for CrossDesk.</p>
               <dl class="about-details">

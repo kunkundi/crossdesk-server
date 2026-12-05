@@ -131,7 +131,9 @@
       'Host / session': '被控端 / 会话',
       '{count} participants': '{count} 位参与者',
       '{count} controllers': '{count} 个控制端',
-      'SERVER CONSOLE': '服务端控制台',
+      'Monitoring': '监控',
+      'Management': '管理',
+      'System': '系统',
       'Loading console…': '正在加载管理控制台…',
       'Sign in with your server administrator account.': '使用服务端管理员账户登录。',
       'Signing in…': '正在登录…',
@@ -489,6 +491,7 @@
         if (link.dataset.pageLink === currentPage) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       });
+      revealActiveNavLink();
       updateRefreshControls();
       document.getElementById('about-server-version').textContent = document.getElementById('server-version').textContent;
       setMessage('dashboard-error', '');
@@ -620,10 +623,6 @@
     function labelCell(cell, label) {
       cell.dataset.label = t(label);
       return cell;
-    }
-
-    function appendBadge(parent, value, className) {
-      return appendText(parent, 'span', value, `badge ${className}`);
     }
 
     function setDurationDataset(cell, kind, device, base, capturedAt, running, rate) {
@@ -789,20 +788,18 @@
         const clientMeta = document.createElement('div');
         clientMeta.className = 'client-meta';
         const platform = ['web', 'cli'].includes(device.kind) ? device.kind : device.client_platform;
-        const normalizedPlatform = String(platform || '').toLowerCase();
-        const platformColor = ['windows', 'macos', 'linux', 'ios', 'android', 'web', 'cli'].includes(normalizedPlatform) ? normalizedPlatform : 'unknown';
-        appendBadge(clientMeta, device.kind === 'cli' ? t('CLI client') : device.kind === 'web' ? t('Web client')
-          : platformLabel(platform) || t(device.kind === 'mobile' ? 'Mobile client' : 'PC client'), `platform platform-${platformColor}`);
+        appendText(clientMeta, 'span', device.kind === 'cli' ? t('CLI client') : device.kind === 'web' ? t('Web client')
+          : platformLabel(platform) || t(device.kind === 'mobile' ? 'Mobile client' : 'PC client'));
         if (device.client_version) {
-          appendBadge(clientMeta, device.client_version, 'version');
+          appendText(clientMeta, 'span', device.client_version);
         }
         clientCell.appendChild(clientMeta);
         row.appendChild(clientCell);
 
         const statusCell = document.createElement('td');
         labelCell(statusCell, 'State');
-        appendBadge(statusCell, t(device.online ? 'Online' : 'Offline'),
-          device.online ? 'online' : 'offline');
+        const presence = appendText(statusCell, 'span', t(device.online ? 'Online' : 'Offline'), 'presence-state');
+        presence.dataset.state = device.online ? 'online' : 'offline';
         if (activeSessions > 0) {
           appendText(statusCell, 'span', sessionSummary(device), 'session-summary');
         }
@@ -929,8 +926,7 @@
           appendText(peer, 'span', guest, 'device-id');
           const route = session.guest_routes?.[guest];
           const reported = route === 'direct' || route === 'relay';
-          const badge = appendText(peer, 'span', reported ? routeLabel(route) : t('Route unreported'), 'session-route');
-          if (reported) badge.dataset.route = route;
+          appendText(peer, 'span', reported ? routeLabel(route) : t('Route unreported'), 'session-route');
           controllers.appendChild(peer);
         }
         row.querySelector('.session-host').textContent = session.host_id;
