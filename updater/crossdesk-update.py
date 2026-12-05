@@ -27,6 +27,8 @@ IMAGE = "crossdesk/crossdesk-server"
 TAG = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 MAX_PACKAGE = 128 * 1024 * 1024
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+VERSION_CHECK_TIMEOUT_SECONDS = 5 * 60
+STATS_SOCKET_TIMEOUT_SECONDS = 3
 
 
 class DockerImageError(ValueError):
@@ -232,7 +234,7 @@ class Deployment:
         else:
             self.env = self.directory / ".env"
 
-    def running(self):
+    def running(self, timeout=STATS_SOCKET_TIMEOUT_SECONDS):
         # Verify the local signaling listener even if its certificate names a public IP.
         context = self.tls
         if self.cert_dir:
@@ -247,7 +249,7 @@ class Deployment:
             leaf, end, _ = pem.partition("-----END CERTIFICATE-----")
             expected = ssl.PEM_cert_to_DER_cert(leaf + end)
             context.check_hostname = False
-        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as raw:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as raw:
             with context.wrap_socket(raw, server_hostname=self.tls_name) as conn:
                 if self.cert_dir and not secrets.compare_digest(conn.getpeercert(binary_form=True), expected):
                     raise ValueError("Loopback listener certificate differs from the deployment certificate")
@@ -259,14 +261,18 @@ class Deployment:
                     return json.loads(response.read(65536))["server_version"]
 
     def wait_for(self, expected):
-        for _ in range(30):
+        deadline = time.monotonic() + VERSION_CHECK_TIMEOUT_SECONDS
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f"Local signaling service did not report {expected} within "
+                                   f"{VERSION_CHECK_TIMEOUT_SECONDS} seconds")
             try:
-                if self.running() == expected:
+                if self.running(timeout=min(STATS_SOCKET_TIMEOUT_SECONDS, remaining)) == expected:
                     return
             except (OSError, http.client.HTTPException, ValueError, KeyError):
                 pass
-            time.sleep(1)
-        raise RuntimeError("Local signaling service did not report " + expected)
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
 
     def compose(self, *args, capture=False):
         return run(["docker", "compose", "--env-file", ".env", *args], self.directory, capture)

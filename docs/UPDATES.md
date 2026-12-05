@@ -2,7 +2,7 @@
 
 [后台管理指南](ADMIN.md) · [English](#english)
 
-在「关于 → 版本升级」中点击「检查更新」，查看目标版本，输入管理员密码并确认安装。下载在服务运行期间进行。切换版本时信令会中断，浏览器重新连接后需要再次登录。升级程序通过本机信令端口的 HTTPS `/stats` 核对运行版本。可以关闭浏览器，稍后重新登录查看结果。
+在「关于 → 版本升级」中点击「检查更新」，查看目标版本，输入管理员密码并确认安装。下载在服务运行期间进行。切换版本时信令会中断，浏览器重新连接后需要再次登录。新版启动后，升级程序默认在 5 分钟内通过本机 HTTPS `/stats` 重试版本校验。确认目标版本后立即完成升级，超时则进入恢复流程。回滚启动旧版后也使用 5 分钟的校验窗口。可以关闭浏览器，稍后重新登录查看结果。
 
 升级目标来自项目 GitHub Releases 的最新稳定 `vX.Y.Z`。Linux 和 Windows 原生部署会校验发布包的 SHA-256 并安装同版本的程序和页面。Coturn 单独维护。
 
@@ -95,6 +95,8 @@ python.exe C:\ProgramData\CrossDeskUpdater\crossdesk-update.py windows --deploym
 ## Host updater setup
 
 Install a release that includes the update API and its matching admin assets first. In **About → Server update**, check the latest stable release, enter the administrator password and confirm the restart. Sign in again after the service returns to see the verified result.
+
+After the new server starts, the updater retries the local HTTPS `/stats` version check for up to 5 minutes by default. It completes the update as soon as the expected version responds and enters recovery if the check times out. The same 5-minute window applies after starting the old version during rollback.
 
 With the bundled installers, prepare the deployment configuration and run `sudo python3 install-linux.py compose` for [Compose](DEPLOYMENT_EN.md) or `sudo python3 install-linux.py systemd --port 9090` for [native Linux](NATIVE_EN.md). Both install and enable the host updater. On [Windows](WINDOWS_EN.md), run `Start-CrossDesk.exe 9090` in the extracted directory. The launcher includes its runtime, supervises signaling and stores recovery data in `updater-state`. Use the same launcher for scheduled startup. Stop any old signaling process and updater task before migrating.
 
