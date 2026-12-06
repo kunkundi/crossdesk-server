@@ -98,6 +98,25 @@ int main() {
   expect(admin_script.status == 200, "admin script asset returns ok");
   expect(admin_script.content_type.find("javascript") != std::string::npos,
          "admin script asset uses javascript content type");
+  AdminHttpResponse admin_core =
+      controller.Handle({"GET", "/admin/assets/admin-core.js?v=test", "", ""});
+  expect(admin_core.status == 200 &&
+             admin_core.content_type.find("javascript") != std::string::npos,
+         "modular admin JS asset returns ok with javascript content type");
+  AdminHttpResponse admin_css =
+      controller.Handle({"GET", "/admin/assets/admin.css", "", ""});
+  expect(admin_css.status == 200 &&
+             admin_css.content_type.find("text/css") != std::string::npos,
+         "admin stylesheet returns ok with css content type");
+  expect(controller.Handle({"GET", "/admin/assets/index.html", "", ""}).status ==
+             404,
+         "index.html cannot be fetched directly through /admin/assets/");
+  expect(controller.Handle({"GET", "/admin/assets/../admin.js", "", ""}).status ==
+             404,
+         "path traversal in /admin/assets/ is rejected");
+  expect(controller.Handle({"GET", "/admin/assets/sub/page.js", "", ""}).status ==
+             404,
+         "nested paths in /admin/assets/ are rejected");
   AdminHttpResponse unauthorized =
       controller.Handle({"GET", "/api/admin/overview", "", ""});
   expect(unauthorized.status == 401,

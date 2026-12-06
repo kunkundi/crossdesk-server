@@ -236,11 +236,24 @@ std::vector<std::filesystem::path> AdminWebRootCandidates() {
   return roots;
 }
 
-const std::set<std::string>& AdminAllowedWebFiles() {
-  static const std::set<std::string> kAllowedFiles = {
-      "index.html", "admin.css", "admin-theme.css", "admin.js",
-      "crossdesk-logo.png"};
-  return kAllowedFiles;
+bool IsAllowedAdminAssetName(const std::string& file_name) {
+  if (file_name.empty() || file_name.size() > 128) {
+    return false;
+  }
+  const size_t dot = file_name.find('.');
+  if (dot == std::string::npos || dot == 0 ||
+      file_name.find('.', dot + 1) != std::string::npos) {
+    return false;
+  }
+  for (size_t i = 0; i < dot; ++i) {
+    const unsigned char ch = static_cast<unsigned char>(file_name[i]);
+    if (!std::isalnum(ch) && ch != '_' && ch != '-') {
+      return false;
+    }
+  }
+  const std::string ext = file_name.substr(dot);
+  return ext == ".css" || ext == ".js" || ext == ".png" || ext == ".svg" ||
+         ext == ".ico" || ext == ".woff2";
 }
 
 std::filesystem::path ResolveAdminWebRoot() {
@@ -263,7 +276,7 @@ void WarmAdminWebRoot() { (void)AdminWebRoot(); }
 
 bool ReadAdminWebFile(const std::string& file_name, std::string* content) {
   if (!content ||
-      AdminAllowedWebFiles().find(file_name) == AdminAllowedWebFiles().end()) {
+      (file_name != "index.html" && !IsAllowedAdminAssetName(file_name))) {
     return false;
   }
 
@@ -282,6 +295,14 @@ bool ReadAdminWebFile(const std::string& file_name, std::string* content) {
   }
 
   std::filesystem::path path = root / file_name;
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec)) {
+    return false;
+  }
+  const auto file_size = std::filesystem::file_size(path, ec);
+  if (ec || file_size > 4U * 1024U * 1024U) {
+    return false;
+  }
   std::ifstream file(path, std::ios::binary);
   if (!file) {
     return false;
@@ -298,22 +319,35 @@ std::string AdminAssetNameFromPath(const std::string& path) {
     return "";
   }
   std::string file_name = path.substr(std::string(kAdminAssetPrefix).size());
-  if (file_name.find('/') != std::string::npos ||
-      file_name.find('\\') != std::string::npos) {
+  if (!IsAllowedAdminAssetName(file_name)) {
     return "";
   }
   return file_name;
 }
 
 std::string AdminAssetContentType(const std::string& file_name) {
-  if (file_name == "admin.css" || file_name == "admin-theme.css") {
+  const size_t dot = file_name.rfind('.');
+  if (dot == std::string::npos) {
+    return "application/octet-stream";
+  }
+  const std::string ext = file_name.substr(dot);
+  if (ext == ".css") {
     return "text/css; charset=utf-8";
   }
-  if (file_name == "admin.js") {
+  if (ext == ".js") {
     return "application/javascript; charset=utf-8";
   }
-  if (file_name == "crossdesk-logo.png") {
+  if (ext == ".png") {
     return "image/png";
+  }
+  if (ext == ".svg") {
+    return "image/svg+xml";
+  }
+  if (ext == ".ico") {
+    return "image/x-icon";
+  }
+  if (ext == ".woff2") {
+    return "font/woff2";
   }
   return "application/octet-stream";
 }
@@ -922,7 +956,11 @@ AdminHttpResponse AdminController::HandleAdminAsset(
   AdminHttpResponse response;
   response.status = 200;
   response.content_type = AdminAssetContentType(file_name);
-  response.headers.push_back({"Cache-Control", "public, max-age=3600"});
+  const bool versioned =
+      request.resource.find("?v=") != std::string::npos ||
+      request.resource.find("&v=") != std::string::npos;
+  response.headers.push_back(
+      {"Cache-Control", versioned ? "public, max-age=3600" : "no-cache"});
   response.body = std::move(body);
   return response;
 }

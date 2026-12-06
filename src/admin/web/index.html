@@ -7,7 +7,6 @@
     <title>CrossDesk Admin</title>
     <link rel="icon" type="image/png" href="/admin/assets/crossdesk-logo.png">
     <link rel="stylesheet" href="/admin/assets/admin.css?v={{SERVER_VERSION}}">
-    <link rel="stylesheet" href="/admin/assets/admin-theme.css?v={{SERVER_VERSION}}">
   </head>
   <body>
     <a class="skip-link" href="#main-content" data-i18n="Skip to content">Skip to content</a>
@@ -36,6 +35,8 @@
           <button id="logout" class="hidden" data-i18n="Logout">Logout</button>
         </div>
       </div>
+      <div id="route-progress" class="route-progress" aria-hidden="true"></div>
+
     </header>
     <nav id="dashboard-nav" class="page-nav hidden" aria-label="Main navigation" data-i18n-aria-label="Main navigation">
       <div class="nav-group" role="group" aria-labelledby="nav-monitoring">
@@ -112,7 +113,7 @@
         </div>
       </template>
       <section id="login-view" class="login hidden" aria-labelledby="login-title"></section>
-      <section id="dashboard-view" class="hidden">
+      <template id="page-template-announcements" data-page-template="announcements">
         <section class="hidden" data-page="announcements" aria-labelledby="announcements-title">
           <div class="page-heading heading-with-action">
             <h1 id="announcements-title" data-i18n="Announcements">Announcements</h1>
@@ -147,7 +148,8 @@
           </div>
           <section class="panel settings-panel runtime-panel" data-runtime-group="announcements"></section>
         </section>
-        <div id="dashboard-error" class="error refresh-error" role="alert"></div>
+      </template>
+      <template id="page-template-overview" data-page-template="overview">
         <section id="overview" class="hidden" data-page="overview" aria-labelledby="overview-title">
           <div class="page-heading">
             <div>
@@ -375,6 +377,8 @@
             </section>
           </div>
         </section>
+      </template>
+      <template id="page-template-resources" data-page-template="resources">
         <section id="resources-page" class="hidden" data-page="resources" aria-labelledby="resources-title">
           <div class="page-heading">
             <h1 id="resources-title" data-i18n="Server resources">Server resources</h1>
@@ -423,6 +427,8 @@
             </section>
           </div>
         </section>
+      </template>
+      <template id="page-template-risk" data-page-template="risk">
         <section id="risk-page" class="hidden" data-page="risk" aria-labelledby="risk-title">
           <div class="page-heading heading-with-action">
             <h1 id="risk-title" data-i18n="Risk controls">Risk controls</h1>
@@ -456,6 +462,8 @@
           </section>
           <section class="panel settings-panel runtime-panel" data-runtime-group="risk"></section>
         </section>
+      </template>
+      <template id="page-template-data" data-page-template="data">
         <section id="data-page" class="hidden" data-page="data" aria-labelledby="data-title">
           <div class="page-heading">
             <div>
@@ -532,6 +540,8 @@
           </section>
           <section class="panel settings-panel runtime-panel" data-runtime-group="retention"></section>
         </section>
+      </template>
+      <template id="page-template-settings" data-page-template="settings">
         <section class="settings-page hidden" data-page="settings" aria-labelledby="settings-title">
           <div class="page-heading">
             <div>
@@ -633,6 +643,8 @@
             <section class="panel settings-panel runtime-panel" data-runtime-group="session"></section>
           </div>
         </section>
+      </template>
+      <template id="page-template-about" data-page-template="about">
         <section id="about-page" class="hidden" data-page="about" aria-labelledby="about-title">
           <div class="page-heading">
             <h1 id="about-title" data-i18n="About">About</h1>
@@ -678,6 +690,10 @@
             </section>
           </div>
         </section>
+      </template>
+      <section id="dashboard-view" class="hidden">
+        <div id="dashboard-error" class="error refresh-error" role="alert"></div>
+        <div id="page-host"></div>
         <footer class="page-footer">
           <span>
             CrossDesk
@@ -687,6 +703,6 @@
         </footer>
       </section>
     </main>
-    <script defer src="/admin/assets/admin.js?v={{SERVER_VERSION}}"></script>
+    <script type="module" src="/admin/assets/admin.js?v={{SERVER_VERSION}}"></script>
   </body>
 </html>
