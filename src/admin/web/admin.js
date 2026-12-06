@@ -2171,6 +2171,7 @@
     const runtimePanels = document.querySelectorAll(`[data-page="${currentPage}"] [data-runtime-group]`);
     let runtimeGeneration = 0;
     const runtimeForms = {
+      access: ['Server access keys', 'Require clients to prove possession of an authorized Ed25519 access key before device registration, login or TURN credential issuance. Leave the list empty to allow open access.', {}],
       admission: ['Handshake limits', 'Per-IP handshake limits apply after at least 20 failures and a failure rate above 80% in the one-minute window.', {
         max_handshakes: 'Concurrent handshakes', source_handshake_concurrency: 'Concurrent handshakes per source IP',
         source_handshakes_per_minute: 'Handshakes per minute per source IP'}],
@@ -2243,6 +2244,34 @@
       'Host or IP address': '主机名或 IP 地址', 'Protocol': '协议', 'Port': '端口', 'Transport': '传输方式',
       'Select UDP, TCP or both.': '请至少勾选一种传输方式，也可以同时勾选 UDP 和 TCP。',
       'Saving will clear the address list.': '保存后将清空地址列表。',
+      'Server access keys': '服务端准入密钥',
+      'Require clients to prove possession of an authorized Ed25519 access key before device registration, login or TURN credential issuance. Leave the list empty to allow open access.': '开启后，客户端须先通过已授权 Ed25519 准入密钥的挑战验签，才能进行设备注册、登录及获取 TURN 凭据；列表留空时保持开放接入。',
+      'Current authorized public keys': '当前已授权的准入公钥',
+      'Only Ed25519 public keys are stored on the server. Removing a key immediately disconnects active sessions authenticated with it.': '服务端仅保存 Ed25519 公钥。移除公钥会立即断开使用该密钥接入的在线信令连接。',
+      'Open access (no access keys configured).': '未启用（当前允许开放接入）。',
+      'No startup access keys.': '启动时未配置准入公钥。',
+      'View startup public keys': '查看启动默认公钥',
+      'Edit public keys': '编辑公钥列表',
+      'Add public key': '添加准入公钥',
+      'Cancel key edits': '取消公钥修改',
+      'Authorized key draft': '待保存的公钥列表',
+      'Saving an empty list disables server access key protection.': '保存空列表将关闭服务端准入密钥保护。',
+      'Add existing public key': '手动添加公钥',
+      'Generate keypair locally': '在浏览器生成密钥对',
+      'Label (optional)': '备注名称（选填）',
+      'Ed25519 public key (64 hex characters)': 'Ed25519 公钥（64 位十六进制）',
+      'Remove key': '移除',
+      'Key {n}': '密钥 {n}',
+      'Copy client access key now — this private key is generated locally in your browser and is never saved on the server:': '请立即复制并妥善保存以下客户端准入密钥——该私钥仅在当前浏览器本地生成，服务端不会保存：',
+      'Copy client key': '复制客户端密钥',
+      'Copied': '已复制',
+      'WebCrypto Ed25519 is unavailable in this browser. Run crossdesk_server --generate-access-key on the host instead.': '当前浏览器不支持 WebCrypto Ed25519，请在服务器终端运行 crossdesk_server --generate-access-key 生成。',
+      'Administrator password (required to change access keys)': '管理员密码（修改准入密钥时必填）',
+      'Enter the administrator password to confirm access key changes.': '请输入管理员密码以确认修改准入密钥配置。',
+      'Check the Ed25519 public key format (64 hex characters) and optional label.': '请检查 Ed25519 公钥格式（64 位十六进制字符）及备注长度。',
+      'Duplicate public keys are not allowed.': '不允许重复添加相同的准入公钥。',
+      'Never paste a client private key (cdsk_...) here; enter only its 64-character hex public key.': '请勿填入 cdsk_ 开头的客户端私钥，此处仅可填写 64 位十六进制公钥。',
+      'Incorrect administrator password, or too many failed attempts. Wait and try again.': '管理员密码错误或失败次数过多，请稍后再试。',
       'Effective value': '生效值', 'Startup default': '启动默认值',
       'Concurrent edit detected. Reload to review the current values.': '配置已被其他操作修改，请重新加载核对当前值。',
       'Cannot load or save settings. Retry or reload the page.': '无法读取或保存配置，请重试或重新加载页面。',
@@ -2467,6 +2496,179 @@
       };
     }
 
+    function showAccessKeys(parent, entries, emptyText) {
+      if (!entries.length) {
+        runtimeText(appendText(parent, 'p', '', 'ice-empty'), emptyText);
+        return;
+      }
+      const list = appendText(parent, 'dl', '', 'ice-current-groups');
+      entries.forEach((item, index) => {
+        const row = appendText(list, 'div', '', 'ice-current-group');
+        const dt = appendText(row, 'dt', '');
+        if (item.label) dt.textContent = item.label;
+        else runtimeText(dt, 'Key {n}', {n: index + 1});
+        const dd = appendText(row, 'dd', '', 'ice-current-url');
+        appendText(dd, 'span', 'ED25519', 'ice-protocol');
+        appendText(dd, 'code', item.public_key).dir = 'ltr';
+      });
+    }
+
+    function extractEd25519SeedFromPkcs8(bytes) {
+      const marker = [0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+      for (let i = 0; i + marker.length + 32 <= bytes.length; ++i) {
+        if (marker.every((b, idx) => bytes[i + idx] === b)) {
+          return bytes.slice(i + marker.length, i + marker.length + 32);
+        }
+      }
+      return null;
+    }
+
+    function createAccessKeyEditor(fields, entry, source) {
+      const section = appendText(fields, 'section', '', 'ice-addresses');
+      const heading = appendText(section, 'div', '', 'ice-heading');
+      runtimeText(appendText(heading, 'h3', ''), 'Current authorized public keys');
+      const edit = appendText(heading, 'button', '');
+      edit.type = 'button';
+      edit.setAttribute('aria-controls', 'access-key-draft');
+      const hint = appendText(section, 'p', '', 'setting-hint');
+      hint.id = 'access-key-hint';
+      runtimeText(hint, 'Only Ed25519 public keys are stored on the server. Removing a key immediately disconnects active sessions authenticated with it.');
+      edit.setAttribute('aria-describedby', hint.id);
+      const sourceLine = appendText(section, 'p', '', 'ice-source');
+      runtimeText(appendText(sourceLine, 'span', ''), 'Configuration source');
+      sourceLine.append(' · ');
+      runtimeText(appendText(sourceLine, 'span', ''), source);
+      showAccessKeys(section, entry.value, 'Open access (no access keys configured).');
+      if (entry.source === 'override') {
+        const defaults = appendText(section, 'details', '', 'ice-defaults');
+        runtimeText(appendText(defaults, 'summary', ''), 'View startup public keys');
+        showAccessKeys(defaults, entry.default, 'No startup access keys.');
+      }
+
+      const draft = appendText(section, 'div', '', 'ice-draft');
+      draft.id = 'access-key-draft';
+      runtimeText(appendText(draft, 'h3', ''), 'Authorized key draft');
+      const rows = appendText(draft, 'div', '', 'access-key-rows');
+      const empty = appendText(draft, 'p', '', 'ice-empty');
+      runtimeText(empty, 'Saving an empty list disables server access key protection.');
+      const draftActions = appendText(draft, 'div', '', 'access-draft-actions');
+      const addBtn = appendText(draftActions, 'button', '');
+      addBtn.type = 'button';
+      runtimeText(addBtn, 'Add existing public key');
+      const genBtn = appendText(draftActions, 'button', '');
+      genBtn.type = 'button';
+      runtimeText(genBtn, 'Generate keypair locally');
+      const generatedBox = appendText(draft, 'div', '', 'access-generated-box');
+      generatedBox.hidden = true;
+
+      const pwWrap = appendText(section, 'label', '', 'access-confirm-password');
+      runtimeText(appendText(pwWrap, 'span', ''), 'Administrator password (required to change access keys)');
+      const pwInput = document.createElement('input');
+      Object.assign(pwInput, {type: 'password', autocomplete: 'current-password'});
+      pwWrap.append(pwInput);
+      pwWrap.hidden = entry.source !== 'override';
+
+      function syncEmpty() {
+        empty.hidden = rows.childElementCount > 0;
+      }
+
+      function addRow(initial = {label: '', public_key: ''}) {
+        const row = appendText(rows, 'div', '', 'access-key-row');
+        const labelWrap = appendText(row, 'label', '');
+        runtimeText(appendText(labelWrap, 'span', ''), 'Label (optional)');
+        const labelInput = document.createElement('input');
+        Object.assign(labelInput, {type: 'text', maxLength: 64, value: initial.label || '', autocomplete: 'off'});
+        labelWrap.append(labelInput);
+
+        const keyWrap = appendText(row, 'label', '');
+        runtimeText(appendText(keyWrap, 'span', ''), 'Ed25519 public key (64 hex characters)');
+        const keyInput = document.createElement('input');
+        Object.assign(keyInput, {
+          type: 'text', required: true, maxLength: 64, value: initial.public_key || '',
+          pattern: '[0-9a-fA-F]{64}', autocomplete: 'off', spellcheck: false, dir: 'ltr',
+          className: 'access-pubkey-input'
+        });
+        keyWrap.append(keyInput);
+
+        const removeBtn = appendText(row, 'button', '');
+        removeBtn.type = 'button';
+        runtimeText(removeBtn, 'Remove key');
+        removeBtn.addEventListener('click', () => {
+          const next = row.nextElementSibling || row.previousElementSibling;
+          row.remove();
+          syncEmpty();
+          (next?.querySelector('.access-pubkey-input') || addBtn).focus();
+        });
+        syncEmpty();
+        return {row, labelInput, keyInput};
+      }
+
+      addBtn.addEventListener('click', () => addRow().keyInput.focus());
+      genBtn.addEventListener('click', async () => {
+        generatedBox.replaceChildren();
+        generatedBox.hidden = false;
+        try {
+          if (!window.crypto?.subtle) throw new Error('unavailable');
+          const kp = await window.crypto.subtle.generateKey({name: 'Ed25519'}, true, ['sign', 'verify']);
+          const pubBytes = new Uint8Array(await window.crypto.subtle.exportKey('raw', kp.publicKey));
+          const pkcs8 = new Uint8Array(await window.crypto.subtle.exportKey('pkcs8', kp.privateKey));
+          const seed = extractEd25519SeedFromPkcs8(pkcs8);
+          if (pubBytes.length !== 32 || !seed || seed.length !== 32) throw new Error('unavailable');
+          const pubHex = Array.from(pubBytes, b => b.toString(16).padStart(2, '0')).join('');
+          const b64url = btoa(String.fromCharCode(...seed)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          seed.fill(0);
+          pkcs8.fill(0);
+          const clientKey = 'cdsk_' + b64url;
+          const added = addRow({label: '', public_key: pubHex});
+          runtimeText(appendText(generatedBox, 'p', ''), 'Copy client access key now — this private key is generated locally in your browser and is never saved on the server:');
+          const secretRow = appendText(generatedBox, 'div', '', 'access-generated-secret');
+          const code = appendText(secretRow, 'code', clientKey);
+          code.dir = 'ltr';
+          const copyBtn = appendText(secretRow, 'button', '');
+          copyBtn.type = 'button';
+          runtimeText(copyBtn, 'Copy client key');
+          copyBtn.addEventListener('click', async () => {
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(clientKey);
+              runtimeText(copyBtn, 'Copied');
+            }
+          });
+          added.labelInput.focus();
+        } catch (_) {
+          runtimeText(appendText(generatedBox, 'p', '', 'error'), 'WebCrypto Ed25519 is unavailable in this browser. Run crossdesk_server --generate-access-key on the host instead.');
+        }
+      });
+
+      function setEditing(editing) {
+        rows.replaceChildren();
+        generatedBox.replaceChildren();
+        generatedBox.hidden = true;
+        draft.hidden = !editing;
+        pwWrap.hidden = !editing && entry.source !== 'override';
+        edit.setAttribute('aria-expanded', String(editing));
+        runtimeText(edit, editing ? 'Cancel key edits' : (entry.value.length ? 'Edit public keys' : 'Add public key'));
+        if (editing) {
+          entry.value.forEach(item => addRow(item));
+          syncEmpty();
+          (rows.querySelector('.access-pubkey-input') || addBtn).focus();
+        }
+      }
+      edit.addEventListener('click', () => setEditing(draft.hidden));
+      setEditing(false);
+
+      return {
+        read() {
+          if (draft.hidden) return entry.value;
+          return Array.from(rows.children, row => {
+            const inputs = row.querySelectorAll('input');
+            return {label: inputs[0].value.trim(), public_key: inputs[1].value.trim().toLowerCase()};
+          });
+        },
+        password: () => pwInput.value,
+        focusPassword: () => { pwWrap.hidden = false; pwInput.focus(); }
+      };
+    }
+
     function renderRuntimeGroup(panel, group, message = '') {
       panel.replaceChildren();
       const key = panel.dataset.runtimeGroup;
@@ -2480,6 +2682,8 @@
       const sources = {override: 'Admin override', environment: 'Environment variable', builtin: 'Built-in default'};
       const ice = group.fields.ice_servers;
       const readIceServers = ice && createIceEditor(fields, ice, sources[ice.source]);
+      const accessKeys = group.fields.access_public_keys;
+      const accessEditor = accessKeys && createAccessKeyEditor(fields, accessKeys, sources[accessKeys.source]);
       for (const [name, label] of Object.entries(labels)) {
         const entry = group.fields[name];
         const row = appendText(fields, 'label', '', 'runtime-field');
@@ -2530,11 +2734,23 @@
           } else if (name === 'ice_servers') {
             const servers = readIceServers();
             if (JSON.stringify(servers) !== JSON.stringify(entry.value)) values[name] = servers;
+          } else if (name === 'access_public_keys') {
+            const keys = accessEditor.read();
+            if (JSON.stringify(keys) !== JSON.stringify(entry.value)) values[name] = keys;
           } else if (input.valueAsNumber !== entry.value) values[name] = input.valueAsNumber;
         }
         if (!Object.keys(values).length) return;
         const generation = runtimeGeneration;
         const body = {group: key, expected: group.revision, values};
+        if (key === 'access') {
+          const pw = accessEditor.password();
+          if (!pw) {
+            accessEditor.focusPassword();
+            runtimeText(status, 'Enter the administrator password to confirm access key changes.');
+            return;
+          }
+          body.admin_password = pw;
+        }
         fields.disabled = true;
         runtimeText(status, '');
         try {
@@ -2554,7 +2770,11 @@
           if (generation !== runtimeGeneration) return;
           const messages = {stale_settings: 'Concurrent edit detected. Reload to review the current values.',
             invalid_settings: 'Check the permitted range of each value.', invalid_cooldown: 'Maximum cooldown must be at least the initial cooldown.',
-            invalid_ice: 'Check the ICE URLs, grouping and deployment TURN secrets.'};
+            invalid_ice: 'Check the ICE URLs, grouping and deployment TURN secrets.',
+            invalid_access_keys: 'Check the Ed25519 public key format (64 hex characters) and optional label.',
+            duplicate_access_key: 'Duplicate public keys are not allowed.',
+            private_access_key_rejected: 'Never paste a client private key (cdsk_...) here; enter only its 64-character hex public key.',
+            reauthentication_failed: 'Incorrect administrator password, or too many failed attempts. Wait and try again.'};
           runtimeText(status, messages[error.message] || 'Cannot load or save settings. Retry or reload the page.');
         } finally {
           fields.disabled = false;

@@ -15,6 +15,7 @@
 #include "device_db_manager.h"
 #include "ice_server_config_issuer.h"
 #include "retention_policy.h"
+#include "server_access_config.h"
 
 // Immutable snapshots are shared by the admin reader and signaling writer.
 // Only the signaling writer validates, persists and publishes an update.
@@ -25,6 +26,7 @@ class RuntimeSettings {
     Json values, groups, overrides;
     RetentionPolicy retention;
     std::shared_ptr<IceServerConfigIssuer> issuer;
+    std::shared_ptr<const ServerAccessConfig> access_config;
   };
   using Apply = std::function<void(const std::string&, const State&)>;
   RuntimeSettings(DeviceDBManager& db, const RetentionPolicy& retention);
@@ -37,6 +39,7 @@ class RuntimeSettings {
   Json defaults_, sources_;
   std::string default_turn_secret_;
   std::shared_ptr<IceServerConfigIssuer> deployment_ice_;
+  std::shared_ptr<const ServerAccessConfig> deployment_access_;
   std::shared_ptr<const State> current_;
 };
 

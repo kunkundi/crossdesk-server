@@ -208,6 +208,9 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
   signal_negotiation_ = std::make_unique<SignalNegotiation>(
       transmission_manager_, device_db_manager_.get(), nullptr,
       settings->issuer, nullptr, source_rate);
+  io_access_config_ = settings->access_config;
+  worker_access_config_ = settings->access_config;
+  signal_negotiation_->SetAccessConfig(settings->access_config);
   signal_negotiation_->SetSessionRecovery(session_recovery_.get());
   signal_negotiation_->SetSendMsgCallback(std::bind(&SignalServer::SendMsg,
                                                     this, std::placeholders::_1,
@@ -399,11 +402,39 @@ void SignalServer::ApplySettings(const std::string& group, const RuntimeSettings
     admin_auth_->SetSessionTtl(std::chrono::hours(v.at("admin_session_hours").get<int>()));
   } else if (group == "ice") {
     signal_negotiation_->SetIceIssuer(state.issuer);
+  } else if (group == "access") {
+    worker_access_config_ = state.access_config;
+    signal_negotiation_->SetAccessConfig(state.access_config);
+    server_.get_io_service().post([this, access = state.access_config] {
+      EnforceAccessConfig(access);
+    });
   } else if (group == "retention") {
     server_.get_io_service().post([this] {
       ++retention_generation_;
       next_metadata_cleanup_ = next_log_cleanup_ = {};
     });
+  }
+}
+
+void SignalServer::EnforceAccessConfig(
+    std::shared_ptr<const ServerAccessConfig> access) {
+  io_access_config_ = std::move(access);
+  if (!io_access_config_ || !io_access_config_->IsEnabled()) return;
+  std::vector<websocketpp::connection_hdl> revoked;
+  for (const auto& entry : connections_) {
+    const auto& state = entry.second;
+    if (!state->alive || !state->authenticated) continue;
+    if (!io_access_config_->IsAllowed(state->access_public_key)) {
+      revoked.push_back(entry.first);
+    }
+  }
+  for (const auto& hdl : revoked) {
+    CloseConnection(hdl, "Server access key revoked",
+                    websocketpp::close::status::policy_violation);
+  }
+  if (!revoked.empty()) {
+    LOG_INFO("Closed {} connection(s) after server access policy update",
+             revoked.size());
   }
 }
 
@@ -680,7 +711,8 @@ void SignalServer::LogConnectionDiagnostics() {
       "connection_limit_checks_total={} unopened_limit_checks_total={} "
       "fd_limit_checks_total={} fd_sample_failed_checks_total={} "
       "event_loop_stalls_total={} login_success_total={} "
-      "authentication_failed_total={} credential_busy_replies_total={} "
+      "authentication_failed_total={} access_key_rejected_total={} "
+      "credential_busy_replies_total={} "
       "authentication_cooldown_replies_total={} authentication_timeouts_total={} "
       "reconnect_success_total={} reconnect_failed_total={}",
       DescribeConnectionResources(), diagnostics_.accepted, diagnostics_.opened,
@@ -689,7 +721,8 @@ void SignalServer::LogConnectionDiagnostics() {
       diagnostics_.connection_limit_checks, diagnostics_.unopened_limit_checks,
       diagnostics_.fd_limit_checks, diagnostics_.fd_sample_failed_checks,
       diagnostics_.loop_stalls, diagnostics_.login_success,
-      diagnostics_.authentication_failed, diagnostics_.credential_busy,
+      diagnostics_.authentication_failed, diagnostics_.access_key_rejected,
+      diagnostics_.credential_busy,
       diagnostics_.authentication_throttled, diagnostics_.authentication_timeouts,
       diagnostics_.reconnect_success, diagnostics_.reconnect_failed);
 }
@@ -1604,7 +1637,12 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
           it->second->last_heartbeat = Clock::now();
         }
         if (reconnect_rejected) ++diagnostics_.reconnect_failed;
+        const bool access_rejected =
+            failure_code == "SERVER_ACCESS_KEY_REQUIRED" ||
+            failure_code == "SERVER_ACCESS_KEY_INVALID";
+        if (access_rejected) ++diagnostics_.access_key_rejected;
         if (failure_code == "AUTHENTICATION_FAILED" ||
+            access_rejected ||
             (failure_code.empty() && failure_reason == "Authentication failed"))
           ++diagnostics_.authentication_failed;
         else if (failure_code == "CREDENTIAL_SERVICE_BUSY" ||
@@ -1625,6 +1663,12 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
         if (ec) LOG_ERROR("Failed to send message: {}", ec.message());
         else if (heartbeat_reply) heartbeat_frame_bytes_ += 2 + payload.size();
         else signaling_payload_bytes_ += payload.size();
+        if (access_rejected) {
+          CloseConnection(hdl,
+                          failure_reason.empty() ? "Server access key rejected"
+                                                 : failure_reason.c_str(),
+                          websocketpp::close::status::policy_violation);
+        }
       });
 }
 
@@ -1833,6 +1877,15 @@ void SignalServer::ProcessMessage(
       state->valid_signal_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
           Clock::now().time_since_epoch()).count();
     };
+    if (type != "login" && worker_access_config_ &&
+        worker_access_config_->IsEnabled() &&
+        transmission_manager_->GetUserId(hdl).empty()) {
+      server_.get_io_service().post([this, hdl] {
+        CloseConnection(hdl, "Server access key required",
+                        websocketpp::close::status::policy_violation);
+      });
+      return;
+    }
     if (NotificationService::IsClientMessage(type)) {
       const auto device = transmission_manager_->GetUserId(hdl);
       if (!device.empty() && device.rfind("C-", 0) != 0) {
@@ -1855,6 +1908,13 @@ void SignalServer::ProcessMessage(
       case "login"_H:
         signal_negotiation_->login_user(
             hdl, j, state->source_address, dispatch, [this, hdl, j] {
+              const auto access_key = signal_negotiation_->VerifiedAccessKey(hdl);
+              server_.get_io_service().post([this, hdl, access_key] {
+                const auto it = connections_.find(hdl);
+                if (it != connections_.end()) {
+                  it->second->access_public_key = access_key;
+                }
+              });
               session_recovery_->Login(hdl, j);
               const auto id = transmission_manager_->GetUserId(hdl);
               if (presence_manager_ && !id.empty())

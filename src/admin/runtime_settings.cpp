@@ -92,6 +92,10 @@ RuntimeSettings::RuntimeSettings(DeviceDBManager& db, const RetentionPolicy& ret
                                                             defaults_.at("turn_ttl_seconds").get<int>());
   defaults_["ice_servers"] = deployment_ice_->PublicServers();
   sources_["ice_servers"] = !raw.empty() || !host.empty() ? "environment" : "builtin";
+  const auto raw_access = Env("CROSSDESK_ACCESS_PUBLIC_KEYS");
+  deployment_access_ = ServerAccessConfig::FromEnvironment(raw_access);
+  defaults_["access_public_keys"] = deployment_access_->ToJson();
+  sources_["access_public_keys"] = !raw_access.empty() ? "environment" : "builtin";
   current_ = Build(db.ReadRuntimeOverrides());
 }
 
@@ -134,6 +138,18 @@ std::shared_ptr<const RuntimeSettings::State> RuntimeSettings::Build(const Json&
   state->values["ice_servers"] = state->issuer->PublicServers();
   if (overrides.contains("ice_servers")) state->overrides["ice_servers"] = v.at("ice_servers");
   describe("ice", "ice_servers");
+  if (!overrides.contains("access_public_keys")) {
+    state->access_config = deployment_access_;
+  } else if (previous &&
+             previous->values.at("access_public_keys") == v.at("access_public_keys")) {
+    state->access_config = previous->access_config;
+  } else {
+    state->access_config = ServerAccessConfig::FromJson(v.at("access_public_keys"));
+  }
+  state->values["access_public_keys"] = state->access_config->ToJson();
+  if (overrides.contains("access_public_keys"))
+    state->overrides["access_public_keys"] = state->values["access_public_keys"];
+  describe("access", "access_public_keys");
   state->retention = {v.at("log_days"), v.at("offline_days"), v.at("interval_seconds")};
   for (auto& group : state->groups)
     group["revision"] = Revision(group.at("fields"));

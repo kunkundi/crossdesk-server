@@ -34,8 +34,9 @@ Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中�
 | `COTURN_STATELESS_NONCE_SECRET` | 独立的 nonce 密钥，生成后持久保存 |
 | `CROSSDESK_DATA_DIR` | 数据与证书的宿主机目录，默认 `/var/lib/crossdesk` |
 | `CROSSDESK_LOG_DIR` | 业务日志的宿主机目录，默认 `/var/log/crossdesk` |
+| `CROSSDESK_ACCESS_PUBLIC_KEYS` | 可选的客户端准入 Ed25519 公钥列表（`[备注:]<64位hex>`，逗号分隔），留空为开放接入 |
 
-可选用[独立管理端口](ADMIN.md#separate-port)，默认仅监听回环地址，无需对公网放行。
+可选用[独立管理端口](ADMIN.md#separate-port)，默认仅监听回环地址，无需对公网放行。如需限制仅持有准入密钥的客户端可注册登录或获取 TURN 凭据，可运行 `crossdesk_server --generate-access-key` 生成密钥对（服务端仅保存公钥，也可在[管理后台设置](ADMIN.md#运行时配置)中在线生成与吊销）。
 
 分别运行两次下面的命令，将两个不同的输出填入上述两个密钥字段：
 

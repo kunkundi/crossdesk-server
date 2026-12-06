@@ -467,6 +467,11 @@ AdminHttpResponse AdminController::HandleRuntimeSettings(const AdminHttpRequest&
                                     body.at("expected").get<std::string>()))
       return ErrorResponse(409, "retention_confirmation_required");
   }
+  if (body.is_object() && body.value("group", "") == "access") {
+    if (!body.contains("admin_password") || !body.at("admin_password").is_string() ||
+        !auth_->Reauthenticate(token, body.at("admin_password").get<std::string>()))
+      return ErrorResponse(403, "reauthentication_failed");
+  }
   const auto result = runtime_settings_->Update(body, apply_settings_);
   return JsonResponse(result.first, result.second);
 }
