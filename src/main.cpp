@@ -13,6 +13,7 @@
 #include <string>
 
 #include "log/log.h"
+#include "server_access_config.h"
 #include "signal_server.h"
 
 #ifdef _WIN32
@@ -44,6 +45,24 @@ uint16_t ParsePort(const std::string& port) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && std::string(argv[1]) == "--generate-access-key") {
+    if (argc != 2) {
+      std::cerr << "Usage: crossdesk_server --generate-access-key" << std::endl;
+      return 1;
+    }
+    try {
+      const auto pair = ServerAccessConfig::GenerateKeyPair();
+      std::cout << "# Server configuration (.env or /admin/settings - public key only):\n"
+                << "CROSSDESK_ACCESS_PUBLIC_KEYS=" << pair.public_key << "\n\n"
+                << "# Client configuration (keep secret; distribute only to authorized clients):\n"
+                << "CROSSDESK_ACCESS_KEY=" << pair.private_key << std::endl;
+      return 0;
+    } catch (const std::exception& e) {
+      std::cerr << "Fatal error: " << e.what() << std::endl;
+      return 1;
+    }
+  }
+
   std::string port = "9090";
   if (argc > 1) {
     port = argv[1];

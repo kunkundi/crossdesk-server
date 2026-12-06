@@ -294,8 +294,18 @@ bool SignalNegotiation::login_user(websocketpp::connection_hdl hdl,
     return false;
   }
 
-  if (j.contains("device_key"))
+  if (j.contains("device_key") || j.contains("access_key"))
     return LoginWithKey(hdl, j, source_address, dispatch, std::move(on_login));
+
+  if (AccessRequired()) {
+    send_msg_(hdl, {{"type", "login"},
+                    {"user_id", ""},
+                    {"status", "fail"},
+                    {"reason", "Server access key required"},
+                    {"error_code", "SERVER_ACCESS_KEY_REQUIRED"},
+                    {"access_key_version", 1}});
+    return false;
+  }
 
   std::string host_id_with_pwd;
   if (!GetStringField(j, "user_id", host_id_with_pwd)) {
@@ -403,6 +413,13 @@ void SignalNegotiation::AddLoginCapabilities(websocketpp::connection_hdl hdl,
 
 void SignalNegotiation::ForgetSignalingHandle(websocketpp::connection_hdl hdl) {
   receipt_hosts_.erase(hdl);
+  verified_access_keys_.erase(hdl);
+}
+
+std::string SignalNegotiation::VerifiedAccessKey(
+    websocketpp::connection_hdl hdl) const {
+  const auto it = verified_access_keys_.find(hdl);
+  return it == verified_access_keys_.end() ? std::string{} : it->second;
 }
 
 bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
@@ -410,7 +427,8 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
                                       const DeviceCredential& dev_cred,
                                       bool registration,
                                       std::optional<int64_t> reconnect_expires,
-                                      const std::string& verified_login_key) {
+                                      const std::string& verified_login_key,
+                                      const std::string& verified_access_key) {
   const auto connection = hdl.lock();
   if (!connection || !transmission_manager_->GetUserId(hdl).empty())
     return false;
@@ -418,6 +436,21 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
                   {"user_id", ""},
                   {"status", "fail"},
                   {"reason", "Authentication failed"}};
+  if (access_config_ && !access_config_->IsAllowed(verified_access_key)) {
+    if (registration && !dev_cred.device_id.empty() &&
+        !device_db_manager_->RemoveDevice(dev_cred.device_id)) {
+      LOG_ERROR("Failed to remove unbound registration [{}]",
+                dev_cred.device_id);
+    }
+    SetFailure(failure,
+               verified_access_key.empty() ? "SERVER_ACCESS_KEY_REQUIRED"
+                                           : "SERVER_ACCESS_KEY_INVALID",
+               verified_access_key.empty() ? "Server access key required"
+                                           : "Invalid server access key");
+    failure["access_key_version"] = 1;
+    send_msg_(hdl, failure);
+    return false;
+  }
   std::string return_host_id;
   if (host_id.rfind("C-", 0) != 0) {
     std::string ret_host_id = dev_cred.device_id;
@@ -477,6 +510,12 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
                     {"user_id", return_host_id},
                     {"status", "success"}};
     if (!login_key->empty()) message["device_key_version"] = 1;
+    if (!verified_access_key.empty()) {
+      message["access_key_version"] = 1;
+      verified_access_keys_[hdl] = verified_access_key;
+    } else {
+      verified_access_keys_.erase(hdl);
+    }
     const auto version = j.find("reconnect_version");
     if (reconnect_expires) {
       message["reconnected"] = true;
@@ -526,6 +565,12 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
     json message = {
         {"type", "login"}, {"user_id", host_id}, {"status", "success"}};
     if (!verified_login_key.empty()) message["device_key_version"] = 1;
+    if (!verified_access_key.empty()) {
+      message["access_key_version"] = 1;
+      verified_access_keys_[hdl] = verified_access_key;
+    } else {
+      verified_access_keys_.erase(hdl);
+    }
     AddLoginCapabilities(hdl, j, message);
     AddLoginIceConfig(message, j, host_id);
     send_msg_(hdl, message);

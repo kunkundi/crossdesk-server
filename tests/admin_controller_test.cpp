@@ -11,6 +11,8 @@
 #include "admin_auth.h"
 #include "device_db_manager.h"
 #include "presence_manager.h"
+#include "runtime_settings.h"
+#include "server_access_config.h"
 #include "transmission_manager.h"
 
 int main() {
@@ -484,6 +486,76 @@ int main() {
            "disconnect clears persisted session without memory state");
     expect(db.CountActiveRemoteControlConnections() == 1,
            "disconnect removes persisted active connection");
+
+    // Verify /api/admin/settings access key management & reauthentication.
+    RuntimeSettings runtime_settings(db, RetentionPolicy{185, 180, 3600});
+    std::string applied_group;
+    std::shared_ptr<const ServerAccessConfig> applied_access;
+    db_controller.SetRuntimeSettings(
+        &runtime_settings,
+        [&](const std::string& group, const RuntimeSettings::State& state) {
+          applied_group = group;
+          applied_access = state.access_config;
+        });
+
+    const auto csrf = auth.CsrfToken(*token);
+    expect(csrf.has_value(), "admin session provides CSRF token");
+
+    AdminHttpResponse get_settings = db_controller.Handle(
+        {"GET", "/api/admin/settings", "", "cd_admin_session=" + *token});
+    expect(get_settings.status == 200, "GET /api/admin/settings returns 200");
+    auto groups_json = nlohmann::json::parse(get_settings.body);
+    expect(groups_json.contains("access") &&
+               groups_json["access"]["fields"]["access_public_keys"]["value"]
+                   .empty(),
+           "GET /api/admin/settings exposes empty default access_public_keys");
+    const std::string rev0 = groups_json["access"]["revision"];
+
+    const auto generated = ServerAccessConfig::GenerateKeyPair();
+    nlohmann::json update_body = {
+        {"group", "access"},
+        {"expected", rev0},
+        {"values",
+         {{"access_public_keys",
+           nlohmann::json::array(
+               {{{"label", "ops"}, {"public_key", generated.public_key}}})}}}};
+
+    AdminHttpResponse missing_pw = db_controller.Handle(
+        {"POST", "/api/admin/settings", update_body.dump(),
+         "cd_admin_session=" + *token, *csrf, "application/json"});
+    expect(missing_pw.status == 403 &&
+               missing_pw.body.find("reauthentication_failed") !=
+                   std::string::npos,
+           "updating access keys without admin_password fails with 403");
+
+    update_body["admin_password"] = "wrong-password";
+    AdminHttpResponse wrong_pw = db_controller.Handle(
+        {"POST", "/api/admin/settings", update_body.dump(),
+         "cd_admin_session=" + *token, *csrf, "application/json"});
+    expect(wrong_pw.status == 403,
+           "updating access keys with wrong admin_password fails with 403");
+
+    // Reject accidentally pasted cdsk_ private key even with valid admin password.
+    nlohmann::json private_key_body = update_body;
+    private_key_body["admin_password"] = "secret";
+    private_key_body["values"]["access_public_keys"] = nlohmann::json::array(
+        {{{"label", "oops"}, {"public_key", generated.private_key}}});
+    AdminHttpResponse rejected_priv = db_controller.Handle(
+        {"POST", "/api/admin/settings", private_key_body.dump(),
+         "cd_admin_session=" + *token, *csrf, "application/json"});
+    expect(rejected_priv.status == 400 &&
+               rejected_priv.body.find("private_access_key_rejected") !=
+                   std::string::npos,
+           "updating access keys rejects cdsk_ client private key");
+
+    update_body["admin_password"] = "secret";
+    AdminHttpResponse saved_access = db_controller.Handle(
+        {"POST", "/api/admin/settings", update_body.dump(),
+         "cd_admin_session=" + *token, *csrf, "application/json"});
+    expect(saved_access.status == 200 && applied_group == "access" &&
+               applied_access && applied_access->IsEnabled() &&
+               applied_access->Contains(generated.public_key),
+           "updating access keys with valid admin_password applies live policy");
   }
   std::filesystem::remove(db_path);
 

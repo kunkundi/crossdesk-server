@@ -18,6 +18,7 @@
 #include "device_auth_limiter.h"
 #include "device_db_manager.h"
 #include "ice_server_config_issuer.h"
+#include "server_access_config.h"
 #include "transmission_manager.h"
 #include "turn_credentials.h"
 
@@ -82,6 +83,10 @@ class SignalNegotiation {
   void SetIceIssuer(std::shared_ptr<IceServerConfigIssuer> issuer) {
     ice_config_issuer_ = std::move(issuer);
   }
+  void SetAccessConfig(std::shared_ptr<const ServerAccessConfig> config) {
+    access_config_ = std::move(config);
+  }
+  std::string VerifiedAccessKey(websocketpp::connection_hdl hdl) const;
   void SetCredentialRate(size_t limit) { credential_work_limiter_.SetSourceLimit(limit); }
   void SetSessionRecovery(SessionRecovery* recovery) { recovery_ = recovery; }
   std::shared_ptr<DeviceAuthLimiter> AuthLimiter() const { return device_auth_limiter_; }
@@ -108,11 +113,15 @@ class SignalNegotiation {
                           const CredentialDispatch& dispatch,
                           std::function<void()> on_verified,
                           const std::string& bind_login_key = "");
+  bool AccessRequired() const {
+    return access_config_ && access_config_->IsEnabled();
+  }
   bool CompleteLogin(websocketpp::connection_hdl hdl, const json& request,
                      const std::string& host_id,
                      const DeviceCredential& credential, bool registration,
                      std::optional<int64_t> reconnect_expires = std::nullopt,
-                     const std::string& verified_login_key = "");
+                     const std::string& verified_login_key = "",
+                     const std::string& verified_access_key = "");
   void RegisterDevice(websocketpp::connection_hdl hdl,
                        const std::string& source, const std::string& kind,
                        json failure, const CredentialDispatch& dispatch,
@@ -130,15 +139,20 @@ class SignalNegotiation {
   DeviceDBManager* device_db_manager_;
   std::shared_ptr<TurnCredentialIssuer> turn_credential_issuer_;
   std::shared_ptr<IceServerConfigIssuer> ice_config_issuer_;
+  std::shared_ptr<const ServerAccessConfig> access_config_;
   std::shared_ptr<DeviceAuthLimiter> device_auth_limiter_;
+  DeviceAuthLimiter access_key_limiter_{DeviceAuthLimiter::Clock::now, 10, 10,
+                                        DeviceAuthLimiter::Policy::Exponential};
   CredentialWorkLimiter credential_work_limiter_;
   struct LoginChallenge {
-    std::string id, public_key, nonce;
+    std::string id, public_key, access_public_key, nonce;
     std::chrono::steady_clock::time_point expires;
   };
   // Application-worker owned; challenges belong to connections, never to an ID.
   std::map<websocketpp::connection_hdl, LoginChallenge,
            std::owner_less<websocketpp::connection_hdl>> login_challenges_;
+  std::map<websocketpp::connection_hdl, std::string,
+           std::owner_less<websocketpp::connection_hdl>> verified_access_keys_;
   std::chrono::steady_clock::time_point next_login_challenge_cleanup_{};
   CredentialWorkLimiter key_login_limiter_{DeviceAuthLimiter::Clock::now, 120};
   std::function<void(websocketpp::connection_hdl, json)> send_msg_;

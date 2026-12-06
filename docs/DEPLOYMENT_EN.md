@@ -34,8 +34,9 @@ Complete these values in a text editor and replace every example address. Public
 | `COTURN_STATELESS_NONCE_SECRET` | Separately generated, persistent nonce secret |
 | `CROSSDESK_DATA_DIR` | Host data/certificate directory; defaults to `/var/lib/crossdesk` |
 | `CROSSDESK_LOG_DIR` | Host application-log directory; defaults to `/var/log/crossdesk` |
+| `CROSSDESK_ACCESS_PUBLIC_KEYS` | Optional comma-separated Ed25519 public keys (`[label:]<64-hex>`) for client admission; empty allows open access |
 
-The optional [separate admin port](ADMIN_EN.md#separate-port) binds to loopback by default and requires no public firewall rule.
+The optional [separate admin port](ADMIN_EN.md#separate-port) binds to loopback by default and requires no public firewall rule. To restrict registration, signaling login and TURN credential issuance to authorized clients, generate a keypair with `crossdesk_server --generate-access-key` (only the public key is stored on the server; keys can also be generated and revoked live in [Admin settings](ADMIN_EN.md#runtime-settings)).
 
 Run the following twice and use the two different outputs for the two secret fields above:
 

@@ -233,6 +233,21 @@ main:focus { outline: none; }
 .ice-transport-options input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--action); }
 .ice-row .ice-remove-url { align-self: end; min-height: 40px; }
 .ice-draft > button { margin-top: 4px; }
+.access-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.access-key-row { display: grid; grid-template-columns: minmax(110px, 11rem) minmax(0, 1fr) max-content; align-items: end; gap: 10px; margin: 10px 0; }
+.access-key-row > label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.access-key-row input { width: 100%; min-width: 0; font-size: 14px; color: var(--text); }
+.access-key-row .access-pubkey-input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.access-key-row button { align-self: end; min-height: 40px; padding: 4px 10px; font-size: 12px; }
+.access-generated-box { margin-top: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
+.access-generated-box p { margin: 0 0 6px; }
+.access-generated-secret { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.access-generated-secret code { flex: 1 1 18rem; padding: 6px 8px; background: var(--canvas); border: 1px solid var(--border); border-radius: var(--radius); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.access-confirm-password { display: grid; gap: 6px; max-width: 22rem; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+@container (max-width: 720px) {
+  .access-key-row { grid-template-columns: minmax(0, 1fr); }
+  .access-key-row + .access-key-row { padding-top: 12px; border-top: 1px solid var(--border); }
+}
 @container (max-width: 720px) {
   .ice-row { grid-template-columns: 6rem repeat(2, minmax(0, 7.5rem)); margin-bottom: 14px; }
   .ice-host-field { grid-column: 2 / -1; }

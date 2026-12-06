@@ -73,6 +73,7 @@ class SignalServer {
     websocketpp::connection_hdl handle;
     std::string source_address;  // Set before publication; transport peer IP.
     std::string device_id;  // Accessed only on the network thread.
+    std::string access_public_key;  // Accessed only on the network thread.
     Clock::time_point accepted = Clock::now(), last_heartbeat = accepted;
     bool opened = false, authenticated = false, handshake_pending = true;
     std::atomic<int64_t> valid_signal_ms{0};
@@ -197,6 +198,7 @@ class SignalServer {
   void ScheduleRuntimeHeartbeat();
   void ScheduleRecoveredSessionCleanup(Clock::time_point deadline);
   void ApplySettings(const std::string& group, const RuntimeSettings::State& state);
+  void EnforceAccessConfig(std::shared_ptr<const ServerAccessConfig> access);
   void ScheduleRetentionCleanup();
 
   server server_;
@@ -240,7 +242,7 @@ class SignalServer {
     uint64_t login_success = 0, authentication_failed = 0;
     uint64_t reconnect_success = 0, reconnect_failed = 0;
     uint64_t credential_busy = 0, authentication_throttled = 0;
-    uint64_t authentication_timeouts = 0;
+    uint64_t authentication_timeouts = 0, access_key_rejected = 0;
   } diagnostics_;
   Clock::time_point next_diagnostics_{}, next_admission_warning_{};
   Clock::time_point next_loop_warning_{};
@@ -253,6 +255,8 @@ class SignalServer {
   bool runtime_job_pending_ = false, tls_job_pending_ = false;
   bool credential_pump_pending_ = false;  // I/O thread only.
   std::unique_ptr<RuntimeSettings> runtime_settings_;
+  std::shared_ptr<const ServerAccessConfig> io_access_config_;
+  std::shared_ptr<const ServerAccessConfig> worker_access_config_;
   uint64_t retention_generation_ = 0;  // Network thread.
   Clock::time_point recovery_started_, recovery_cleanup_due_;  // Application worker.
   bool recovery_cleanup_done_ = false;
