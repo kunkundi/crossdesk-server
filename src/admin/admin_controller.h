@@ -36,7 +36,7 @@ struct AdminHttpRequest {
   std::string cookie;
   std::string csrf_token;
   std::string content_type;
-  std::string source_address;  // Trusted TCP peer IP, without its source port.
+  std::string source_address;  // Client IP (TCP peer, or X-Forwarded-For from a trusted proxy).
   AdminConnectionCapacity capacity;  // Captured together on the network thread.
 };
 
