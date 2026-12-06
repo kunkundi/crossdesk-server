@@ -1404,7 +1404,7 @@ void SignalServer::Run() {
   ReloadTlsContext();  // Invalid startup configuration is a process-level
                        // error.
   namespace asio = websocketpp::lib::asio;
-  acceptor_ = OpenListener(server_, Tcp::endpoint(Tcp::v4(), port_), kListenBacklog);
+  acceptor_ = OpenDefaultListener(server_, port_, kListenBacklog);
   PrepareAdminListener();
   signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
       server_.get_io_service(), SIGINT, SIGTERM);
@@ -1456,8 +1456,9 @@ void SignalServer::Run() {
   ScheduleMaintenance();
   ScheduleLoopMonitor();
   ScheduleCredentialPump();
-  LOG_INFO("Signal server listening on port [{}], waiting for connections...",
-           port_);
+  LOG_INFO(
+      "Signal server listening on [{}]:{}, waiting for connections...",
+      acceptor_->local_endpoint().address().to_string(), port_);
   // Never stop/re-listen a used endpoint on exception. Unknown exceptions,
   // invalid listener state and allocation failure exit for the supervisor.
   server_.run();
