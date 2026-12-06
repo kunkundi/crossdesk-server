@@ -28,6 +28,8 @@ Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中�
 | `EXTERNAL_IP` | 公网 IP，用于默认 TURN 地址与自动证书生成 |
 | `INTERNAL_IP` | Coturn 监听和中继使用的本机网卡 IP |
 | `CROSSDESK_SERVER_PORT` | WSS / HTTPS 共用端口，Compose 默认 `9099` |
+| `CROSSDESK_SERVER_BIND` | 可选，信令监听地址，留空默认 `0.0.0.0`；同机反代可设为 `127.0.0.1` |
+| `CROSSDESK_TRUSTED_PROXIES` | 可选，逗号分隔的可信反代 IP / CIDR（如 `127.0.0.1,::1`），留空忽略 `X-Forwarded-For` |
 | `COTURN_PORT` | STUN / TURN 端口，默认 `3478` |
 | `MIN_PORT` / `MAX_PORT` | TURN 媒体端口范围，默认 `50000`–`60000` |
 | `COTURN_AUTH_SECRET` | 信令服务与 Coturn 共享的签名密钥，不填入客户端 |
@@ -69,6 +71,21 @@ sudo python3 install-linux.py compose
 `crossdesk_server` 会首次生成证书并创建数据库；`crossdesk_coturn` 等待证书文件就绪后启动。Compose 的健康检查只确认密钥和证书文件存在，还需通过下文的状态接口及实际客户端连接验证服务。
 
 本文连接示例均使用 Compose 默认端口 **9099**；如果修改了端口，后续 URL 和客户端配置也要一起修改。直接运行二进制且不传端口参数时，程序默认使用 **9090**。
+
+<a id="reverse-proxy"></a>
+
+### 反向代理（Nginx / Caddy）
+
+若通过同机或内网的 Nginx / Caddy 统一对外提供 443 端口（含自动证书续期），可在 `.env`（或原生部署的环境变量）中设置：
+
+```dotenv
+CROSSDESK_SERVER_BIND=127.0.0.1
+CROSSDESK_TRUSTED_PROXIES=127.0.0.1,::1
+```
+
+- **默认安全**：`CROSSDESK_TRUSTED_PROXIES` 留空时忽略一切转发头，始终使用 TCP 对端 IP。配置后，仅当真实 TCP 对端命中白名单时才按从右向左顺序解析 `X-Forwarded-For`（不读取 `X-Real-IP`，启动期拒绝 `/0` 全网通配与非法项），对主信令端口与独立管理端口同时生效。
+- **反代配置要点**：上游地址建议明确使用 `https://127.0.0.1:9099`（避免 `localhost` 优先解析到 `::1`），并由反代覆盖或追加 `X-Forwarded-For`（如 Nginx 的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`、Caddy 默认行为），同时开启 WebSocket 升级转发。
+- **升级器与边缘防护**：使用宿主机升级程序时，`CROSSDESK_SERVER_BIND` 请保持默认 `0.0.0.0` 或设为 `127.0.0.1`。命中可信代理的连接豁免 TCP 握手层单 IP 失败率封禁（应用层认证限流与风控仍按真实客户端 IP 生效），建议在 Nginx / Caddy 边缘保留基础连接或请求速率限制。
 
 ### TURN 中继目的地址
 
