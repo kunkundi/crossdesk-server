@@ -1,6 +1,7 @@
 #include "signal_server.h"
 
 #include <algorithm>
+#include <openssl/rand.h>
 #include <array>
 #include <chrono>
 #include <csignal>
@@ -20,6 +21,22 @@ namespace {
 
 constexpr auto kDiagnosticInterval = std::chrono::seconds(60);
 constexpr auto kDiagnosticWarningInterval = std::chrono::seconds(30);
+
+std::string DiagnosticInstance() {
+  uint64_t instance = 0;
+  if (RAND_bytes(reinterpret_cast<unsigned char*>(&instance), sizeof(instance)) != 1)
+    throw std::runtime_error("Cannot initialize server instance ID");
+  return std::to_string(instance);
+}
+
+bool DiagnosticId(const std::string& id) {
+  if (id.size() != 36 || id[14] != '4' || std::string_view("89ab").find(id[19]) == std::string_view::npos) return false;
+  for (size_t i = 0; i < id.size(); ++i) {
+    const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+    if (dash ? id[i] != '-' : !((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) return false;
+  }
+  return true;
+}
 
 int EnvMillis(const char* name, int fallback, int min_value, int max_value) {
   const char* raw = std::getenv(name);
@@ -102,7 +119,7 @@ SignalServer::SignalServer(uint16_t port)
 
 SignalServer::SignalServer(uint16_t port, std::string certs_dir,
                            std::string db_path)
-    : port_(port), certs_dir_(std::move(certs_dir)) {
+    : diagnostic_instance_(DiagnosticInstance()), port_(port), certs_dir_(std::move(certs_dir)) {
   LOG_INFO(
       "Starting CrossDesk Signaling Server on port {}, certs_dir: {}, "
       "db_path: {}",
@@ -210,7 +227,10 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       settings->issuer, nullptr, source_rate);
   signal_negotiation_->SetSessionRecovery(session_recovery_.get());
   auto send = [this](websocketpp::connection_hdl hdl, json msg) {
-    SendMsg(hdl, std::move(msg));
+    websocketpp::connection_hdl guest;
+    if (msg.value("type", "") == "user_join_transmission" && msg.value("status", "") == "success")
+      guest = transmission_manager_->GetWsHandle(msg.value("user_id", ""));
+    SendMsg(hdl, std::move(msg), {}, guest);
   };
   signal_negotiation_->SetSendMsgCallback(send,
       [this](websocketpp::connection_hdl hdl, json msg, const char* diagnostic) {
@@ -911,8 +931,8 @@ void SignalServer::FinishConnection(server::connection_ptr con) {
   QueueSessionCleanup(hdl, state);
   if (state->opened) {
     LOG_INFO(
-        "Websocket connection [{}|{}] closed code={} error=[{}]{}{}",
-        state->id, state->device_id, con->get_local_close_code(),
+        "Websocket connection [{}|{}] closed instance={} diagnostic_id={} code={} error=[{}]{}{}",
+        state->id, state->device_id, diagnostic_instance_, state->diagnostic_id, con->get_local_close_code(),
         con->get_ec().message(),
         state->last_login_rejection.empty() ? "" : " last_login_rejection=",
         state->last_login_rejection);
@@ -1546,7 +1566,7 @@ void SignalServer::ScheduleAnnouncementNotification() {
 }
 
 void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message,
-                           std::string login_rejection) {
+                           std::string login_rejection, websocketpp::connection_hdl guest) {
   const auto type = message.value("type", "");
   if (hdl.expired()) return;
   if (stopping_) return;
@@ -1565,51 +1585,84 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message,
     login_id = login_id.substr(0, login_id.find('@'));
   }
   const bool heartbeat_reply = type == "pong";
-  const bool v2 = !login_id.empty();
-  json login = v2 ? std::move(message) : json();
-  auto payload = v2 ? std::string() : message.dump();
+  const bool is_login = type == "login";
+  const bool is_join = type == "user_join_transmission";
+  const bool outcome = is_login || is_join;
+  json reply = outcome ? std::move(message) : json();
+  auto payload = outcome ? std::string() : message.dump();
   server_.get_io_service().post(
-      [this, hdl, payload = std::move(payload), login = std::move(login), login_id,
+      [this, hdl, payload = std::move(payload), reply = std::move(reply), login_id,
        heartbeat_reply, failure_reason, failure_code, reconnected, reconnect_rejected,
+       is_login, outcome, guest,
        login_rejection = std::move(login_rejection)]() mutable {
         --pending_sends_;
         auto it = connections_.find(hdl);
         if (it == connections_.end() || !it->second->alive) return;
+        if (outcome) {
+          auto& state = *it->second;
+          const auto reference = diagnostic_instance_ + "." + std::to_string(state.id) + "." +
+                                 std::to_string(++state.diagnostic_sequence);
+          json event{{"event", is_login ? "login" : "join"}, {"diagnostic_id", state.diagnostic_id},
+                     {"diagnostic_ref", reference}, {"connection_id", state.id},
+                     {"status", reply.value("status", "")}};
+          if (!failure_code.empty()) event["error_code"] = failure_code;
+          if (!login_rejection.empty()) event["reason_code"] = login_rejection;
+          // request_id can originate at a client. Only log bounded numeric counters.
+          const auto request = reply.value("request_id", reply.value("diagnostic_request_id", ""));
+          reply.erase("diagnostic_request_id");
+          if (!request.empty() && request.size() <= 20 && request.find_first_not_of("0123456789") == std::string::npos)
+            event["request_id"] = request;
+          if (auto peer = connections_.find(guest); peer != connections_.end()) {
+            event["controller_diagnostic_id"] = peer->second->diagnostic_id;
+            event["controller_connection_id"] = peer->second->id;
+            event["host_diagnostic_id"] = state.diagnostic_id;
+          }
+          if (reply.contains("route_generation")) event["route_generation"] = reply["route_generation"];
+          if (event.contains("controller_connection_id")) {
+            event["role"] = "host";
+            LOG_INFO("{}", event.dump());
+            event["role"] = "controller";
+            event["connection_id"] = event["controller_connection_id"];
+            event["diagnostic_id"] = event["controller_diagnostic_id"];
+          }
+          LOG_INFO("{}", event.dump());
+          if (!state.diagnostic_id.empty()) reply["diagnostic_ref"] = reference;
+        }
         if (!login_rejection.empty()) it->second->last_login_rejection = std::move(login_rejection);
         if (!login_id.empty()) {
           ++diagnostics_.login_success;
           if (reconnected) ++diagnostics_.reconnect_success;
           it->second->device_id = login_id;
           it->second->authenticated = true;
-          if (login.contains("heartbeat_seconds")) {
+          if (reply.contains("heartbeat_seconds")) {
             auto& state = *it->second;
             const auto failure = idle_failures_.find({login_id, state.source_address});
-            state.heartbeat_seconds = login["heartbeat_seconds"].get<int>();
+            state.heartbeat_seconds = reply["heartbeat_seconds"].get<int>();
             if (failure != idle_failures_.end() && failure->second.expires > Clock::now() &&
                 failure->second.count >= 2) state.heartbeat_seconds = 20;
-            login["heartbeat_seconds"] = state.heartbeat_seconds;
+            reply["heartbeat_seconds"] = state.heartbeat_seconds;
             // Spread the first probes after a restart, even for simultaneous logins.
             state.next_probe = Clock::now() + std::chrono::milliseconds(
                 1000 + (state.id * 2654435761ULL) % ((state.heartbeat_seconds - 1) * 1000));
             ArmProbeTimer(it->second);
           }
-          if (login.contains("announcement_sync_version")) {
+          if (reply.contains("announcement_sync_version")) {
             auto& state = it->second;
             state->announcement_v2 = true;
-            if (login["catalog_revision"] != announcement_catalog_->revision ||
-                login.value("catalog_id", "") != announcement_catalog_->id) {
+            if (reply["catalog_revision"] != announcement_catalog_->revision ||
+                reply.value("catalog_id", "") != announcement_catalog_->id) {
               state->announcement_page = 0;
               pending_announcements_.try_emplace(state->id, state);
               ScheduleAnnouncementNotification();
             }
-            login["catalog_id"] = announcement_catalog_->id;
-            login["catalog_revision"] = announcement_catalog_->revision;
+            reply["catalog_id"] = announcement_catalog_->id;
+            reply["catalog_revision"] = announcement_catalog_->revision;
           }
-          payload = login.dump();
           // Clients may start heartbeats only after login. Give them a full
           // heartbeat interval even if credential work spent minutes queued.
           it->second->last_heartbeat = Clock::now();
         }
+        if (outcome) payload = reply.dump();
         if (reconnect_rejected) ++diagnostics_.reconnect_failed;
         if (failure_code == "AUTHENTICATION_FAILED" ||
             (failure_code.empty() && failure_reason == "Authentication failed"))
@@ -1648,6 +1701,11 @@ void SignalServer::OnMessage(websocketpp::connection_hdl hdl,
     return;
   }
   const auto type = j["type"].get<std::string>();
+  if (type == "login" && it->second->diagnostic_id.empty()) {
+    auto field = j.find("diagnostic_id");
+    if (field != j.end() && field->is_string() && DiagnosticId(field->get_ref<const std::string&>()))
+      it->second->diagnostic_id = field->get<std::string>();
+  }
   if (type == "ping") {
     if (OnHeartbeat(hdl, "")) {
       json pong = {{"type", "pong"}};

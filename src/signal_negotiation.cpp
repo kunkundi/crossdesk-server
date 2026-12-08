@@ -796,6 +796,7 @@ bool SignalNegotiation::join_transmission(websocketpp::connection_hdl hdl,
           json message = {{"type", "user_join_transmission"},
                           {"transmission_id", transmission_id},
                           {"status", "failed"}};
+          if (!request_id.empty()) message["request_id"] = request_id;
           SetFailure(message, "REMOTE_UNAVAILABLE", "Remote unavailable");
           send_msg_(hdl, message);
           return;
@@ -825,6 +826,7 @@ bool SignalNegotiation::join_transmission(websocketpp::connection_hdl hdl,
           deliveries_.emplace(key, Delivery{hdl, host_hdl, request_id, id,
                                              std::chrono::steady_clock::now()});
           message["delivery_id"] = id;
+          message["diagnostic_request_id"] = request_id;
         }
         if (!generation.empty()) message["route_generation"] = generation;
         if (recovery_) recovery_->Issue(transmission_id, host_id, user_id, hdl);
