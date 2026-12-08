@@ -120,7 +120,9 @@ class DeviceDBManager {
                                   const DevicePasswordRecord& record,
                                   const std::string& login_public_key = "");
   // nullopt means unavailable/missing; an empty key is a legacy identity.
-  std::optional<std::string> ReadLoginPublicKey(const std::string& device_id);
+  // device_missing is true only when the lookup completed with no matching row.
+  std::optional<std::string> ReadLoginPublicKey(const std::string& device_id,
+                                                bool* device_missing = nullptr);
   // Call only after password verification; never replaces an existing binding.
   bool BindLoginPublicKey(const std::string& device_id,
                          const DevicePasswordRecord& verified,

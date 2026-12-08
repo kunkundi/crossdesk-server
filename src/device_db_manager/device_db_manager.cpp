@@ -825,15 +825,19 @@ std::optional<DevicePasswordRecord> DeviceDBManager::ReadPassword(
 }
 
 std::optional<std::string> DeviceDBManager::ReadLoginPublicKey(
-    const std::string& device_id) {
+    const std::string& device_id, bool* device_missing) {
+  if (device_missing) *device_missing = false;
   std::lock_guard<std::recursive_mutex> lock(db_mutex_);
   sqlite3_stmt* stmt = nullptr;
   if (!db_ || sqlite3_prepare_v2(db_,
       "SELECT login_public_key FROM devices WHERE device_id=?;",
       -1, &stmt, nullptr) != SQLITE_OK) return std::nullopt;
-  sqlite3_bind_text(stmt, 1, device_id.c_str(), -1, SQLITE_TRANSIENT);
   std::optional<std::string> key;
-  if (sqlite3_step(stmt) == SQLITE_ROW) key = ColumnText(stmt, 0);
+  if (sqlite3_bind_text(stmt, 1, device_id.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK) {
+    const int status = sqlite3_step(stmt);
+    if (status == SQLITE_ROW) key = ColumnText(stmt, 0);
+    if (device_missing) *device_missing = status == SQLITE_DONE;
+  }
   sqlite3_finalize(stmt);
   return key;
 }

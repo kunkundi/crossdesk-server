@@ -209,13 +209,15 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       transmission_manager_, device_db_manager_.get(), nullptr,
       settings->issuer, nullptr, source_rate);
   signal_negotiation_->SetSessionRecovery(session_recovery_.get());
-  signal_negotiation_->SetSendMsgCallback(std::bind(&SignalServer::SendMsg,
-                                                    this, std::placeholders::_1,
-                                                    std::placeholders::_2));
+  auto send = [this](websocketpp::connection_hdl hdl, json msg) {
+    SendMsg(hdl, std::move(msg));
+  };
+  signal_negotiation_->SetSendMsgCallback(send,
+      [this](websocketpp::connection_hdl hdl, json msg, const char* diagnostic) {
+        SendMsg(hdl, std::move(msg), diagnostic);
+      });
   presence_manager_ = std::make_unique<PresenceManager>();
-  presence_manager_->SetSendMsgCallback(std::bind(&SignalServer::SendMsg, this,
-                                                  std::placeholders::_1,
-                                                  std::placeholders::_2));
+  presence_manager_->SetSendMsgCallback(send);
   presence_manager_->SetDeviceDB(device_db_manager_.get());
   presence_manager_->SetSendToDeviceCallback(
       [this](const std::string& id, json msg) {
@@ -909,9 +911,11 @@ void SignalServer::FinishConnection(server::connection_ptr con) {
   QueueSessionCleanup(hdl, state);
   if (state->opened) {
     LOG_INFO(
-        "Websocket connection [{}|{}] closed code={} error=[{}]",
+        "Websocket connection [{}|{}] closed code={} error=[{}]{}{}",
         state->id, state->device_id, con->get_local_close_code(),
-        con->get_ec().message());
+        con->get_ec().message(),
+        state->last_login_rejection.empty() ? "" : " last_login_rejection=",
+        state->last_login_rejection);
   } else if (con->get_ec() != websocketpp::error::http_connection_ended) {
     ++diagnostics_.preopen_failed;
     const auto message = con->get_ec().message();
@@ -1541,7 +1545,8 @@ void SignalServer::ScheduleAnnouncementNotification() {
   });
 }
 
-void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
+void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message,
+                           std::string login_rejection) {
   const auto type = message.value("type", "");
   if (hdl.expired()) return;
   if (stopping_) return;
@@ -1565,10 +1570,12 @@ void SignalServer::SendMsg(websocketpp::connection_hdl hdl, json message) {
   auto payload = v2 ? std::string() : message.dump();
   server_.get_io_service().post(
       [this, hdl, payload = std::move(payload), login = std::move(login), login_id,
-       heartbeat_reply, failure_reason, failure_code, reconnected, reconnect_rejected]() mutable {
+       heartbeat_reply, failure_reason, failure_code, reconnected, reconnect_rejected,
+       login_rejection = std::move(login_rejection)]() mutable {
         --pending_sends_;
         auto it = connections_.find(hdl);
         if (it == connections_.end() || !it->second->alive) return;
+        if (!login_rejection.empty()) it->second->last_login_rejection = std::move(login_rejection);
         if (!login_id.empty()) {
           ++diagnostics_.login_success;
           if (reconnected) ++diagnostics_.reconnect_success;

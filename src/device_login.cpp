@@ -53,7 +53,9 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
     std::function<void()> on_login) {
   json failure{{"type", "login"}, {"user_id", ""}, {"status", "fail"},
                {"reason", "Authentication failed"}, {"error_code", "AUTHENTICATION_FAILED"}};
-  auto reject = [&] { send_msg_(hdl, failure); return false; };
+  auto reject = [&](const char* diagnostic) {
+    return SendFailure(hdl, failure, diagnostic);
+  };
   try {
     const auto identity = request.at("user_id").get<std::string>();
     const auto at = identity.find('@');
@@ -64,21 +66,23 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
     const auto& proof = request.at("device_key");
     if (id.size() > 128 || password.size() > 256 || identity.find('\0') != std::string::npos ||
         (controller && (device_id.empty() || device_id.rfind("C-", 0) == 0)) ||
-        IsTemporaryControllerId(device_id) || IsTemporaryControllerRegistration(device_id) ||
-        !proof.is_object() || proof.size() > 4 ||
+        IsTemporaryControllerId(device_id) || IsTemporaryControllerRegistration(device_id))
+      return reject("invalid_device_identity");
+    if (!proof.is_object() || proof.size() > 4 ||
         !proof.at("version").is_number_integer() || proof.at("version") != 1)
-      return reject();
+      return reject("invalid_device_key_request");
     const auto public_key = proof.at("public_key").get<std::string>();
-    if (!Hex(public_key, 32)) return reject();
+    if (!Hex(public_key, 32)) return reject("invalid_public_key");
     const auto now = std::chrono::steady_clock::now();
 
     if (!proof.contains("signature")) {
-      if (proof.size() != 2 || at != std::string::npos) return reject();
+      if (proof.size() != 2 || at != std::string::npos)
+        return reject("invalid_challenge_request");
       const int retry = key_login_limiter_.Admit(source);
       if (retry) {
         failure["error_code"] = "CREDENTIAL_RATE_LIMITED";
         failure["retry_after"] = retry;
-        return reject();
+        return reject("credential_rate_limited");
       }
       if (now >= next_login_challenge_cleanup_) {
         for (auto it = login_challenges_.begin(); it != login_challenges_.end();) {
@@ -88,9 +92,9 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
         next_login_challenge_cleanup_ = now + std::chrono::seconds(1);
       }
       if (login_challenges_.size() >= 16384 && !login_challenges_.count(hdl))
-        return reject();
+        return reject("challenge_capacity_reached");
       auto nonce = Nonce();
-      if (nonce.empty()) return reject();
+      if (nonce.empty()) return reject("challenge_generation_failed");
       login_challenges_[hdl] = {id, public_key, nonce, now + std::chrono::seconds(10)};
       const auto key = device_db_manager_->ReadLoginPublicKey(device_id);
       send_msg_(hdl, {{"type", "login_challenge"}, {"user_id", id},
@@ -100,13 +104,15 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
     }
 
     auto it = login_challenges_.find(hdl);
-    if (it == login_challenges_.end()) return reject();
+    if (it == login_challenges_.end()) return reject("challenge_missing");
     auto challenge = std::move(it->second);
     login_challenges_.erase(it);  // Consume before verification, including failures.
-    if (now >= challenge.expires || id != challenge.id || public_key != challenge.public_key ||
-        proof.at("nonce") != challenge.nonce ||
-        !Verify(id, public_key, challenge.nonce, proof.at("signature").get<std::string>()))
-      return reject();
+    if (now >= challenge.expires) return reject("challenge_expired");
+    if (id != challenge.id || public_key != challenge.public_key ||
+        proof.at("nonce") != challenge.nonce)
+      return reject("challenge_mismatch");
+    if (!Verify(id, public_key, challenge.nonce, proof.at("signature").get<std::string>()))
+      return reject("signature_verification_failed");
 
     auto completed = std::make_shared<bool>(false);
     auto finish = [this, hdl, request, id, public_key, completed, on_login](
@@ -116,19 +122,21 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
       if (*completed && on_login) on_login();
     };
     if (id.empty()) {
-      if (!password.empty()) return reject();
+      if (!password.empty()) return reject("unexpected_password");
       RegisterDevice(hdl, source, id, failure, dispatch, finish, public_key);
     } else {
-      const auto bound = device_db_manager_->ReadLoginPublicKey(device_id);
-      if (!bound) return reject();
+      bool device_missing = false;
+      const auto bound = device_db_manager_->ReadLoginPublicKey(device_id, &device_missing);
+      if (!bound) return reject(device_missing ? "device_not_found" : "device_record_unavailable");
       if (!bound->empty()) {
-        if (*bound != public_key || !password.empty()) return reject();
+        if (*bound != public_key) return reject("device_key_mismatch");
+        if (!password.empty()) return reject("unexpected_password");
         // No password hash, password failure counter or password worker queue.
         finish({id, "", false}, false);
       } else {
         // Controller connections may only reuse an already-bound identity.
         // Migration is performed by the owning device's normal login.
-        if (controller) return reject();
+        if (controller) return reject("controller_key_unbound");
         // Only the first binding uses legacy credentials. Never replace a key.
         AuthenticateDevice(hdl, source, id, password, failure,
             DeviceAuthLimiter::Operation::DeviceKeyBinding, dispatch,
@@ -138,7 +146,9 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
       }
     }
     return *completed;
+  } catch (const json::exception&) {
+    return reject("invalid_device_key_request");
   } catch (const std::exception&) {
-    return reject();
+    return reject("device_login_error");
   }
 }

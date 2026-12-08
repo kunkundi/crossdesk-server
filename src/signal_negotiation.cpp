@@ -167,6 +167,16 @@ void SignalNegotiation::AddConnectionIceConfig(
   }
 }
 
+bool SignalNegotiation::SendFailure(websocketpp::connection_hdl hdl, json reply,
+                                    const char* diagnostic) {
+  if (send_login_failure_ && reply.at("type") == "login") {
+    send_login_failure_(hdl, std::move(reply), diagnostic);
+  } else {
+    send_msg_(hdl, std::move(reply));
+  }
+  return false;
+}
+
 void SignalNegotiation::RunCredentialWork(websocketpp::connection_hdl hdl,
                                           const std::string& source_address,
                                           json failure, CredentialWork work,
@@ -181,7 +191,7 @@ void SignalNegotiation::RunCredentialWork(websocketpp::connection_hdl hdl,
     auto expired = [this, hdl, failure]() mutable {
       SetFailure(failure, "CREDENTIAL_SERVICE_BUSY", "Credential service busy");
       failure["retry_after"] = 1;
-      send_msg_(hdl, failure);
+      SendFailure(hdl, failure, "credential_queue_busy");
     };
     if (!dispatch(std::move(work), std::move(admit), expired)) expired();
     return;
@@ -190,7 +200,7 @@ void SignalNegotiation::RunCredentialWork(websocketpp::connection_hdl hdl,
   if (delay > 0) {
     SetFailure(failure, "CREDENTIAL_RATE_LIMITED", "Too many credential requests");
     failure["retry_after"] = delay;
-    send_msg_(hdl, failure);
+    SendFailure(hdl, failure, "credential_rate_limited");
   } else {
     work()();
   }
@@ -205,7 +215,7 @@ void SignalNegotiation::AuthenticateDevice(
   SetFailure(failure, "AUTHENTICATION_FAILED", "Authentication failed");
   if (!ValidDeviceCredentials(device_id, password) ||
       IsTemporaryControllerId(device_id)) {
-    send_msg_(hdl, failure);
+    SendFailure(hdl, failure, "invalid_device_credentials");
     return;
   }
   // A claimed target ID (including a legacy login ID) never owns a failure
@@ -225,7 +235,7 @@ void SignalNegotiation::AuthenticateDevice(
     SetFailure(failure, manual ? "AUTHENTICATION_THROTTLED" : "CREDENTIAL_SERVICE_BUSY",
                manual ? "Too many authentication attempts" : "Credential service busy");
     failure["retry_after"] = retry_after;
-    send_msg_(hdl, failure);
+    SendFailure(hdl, failure, manual ? "authentication_throttled" : "risk_rules_unavailable");
     return;
   }
   const auto identity = transmission_manager_->GetUserId(hdl);
@@ -257,19 +267,20 @@ void SignalNegotiation::AuthenticateDevice(
               unavailable = !current;
             }
           }
-          if (result.authenticated && record && verified &&
-              device_db_manager_->CommitPassword(device_id, *record,
-                                                 *verified) &&
-              (bind_login_key.empty() || device_db_manager_->BindLoginPublicKey(
-                  device_id, *verified, bind_login_key))) {
-            on_verified();
+          if (result.retry_after > 0) {
+            SetFailure(failure, unavailable ? "CREDENTIAL_SERVICE_BUSY" : "AUTHENTICATION_THROTTLED",
+                       unavailable ? "Credential service busy" : "Too many authentication attempts");
+            failure["retry_after"] = result.retry_after;
+            SendFailure(hdl, failure, unavailable ? "risk_rules_unavailable" : "authentication_throttled");
+          } else if (!result.authenticated || !record || !verified) {
+            SendFailure(hdl, failure, record ? "password_verification_failed" : "password_record_unavailable");
+          } else if (!device_db_manager_->CommitPassword(device_id, *record, *verified)) {
+            SendFailure(hdl, failure, "password_commit_failed");
+          } else if (!bind_login_key.empty() &&
+                     !device_db_manager_->BindLoginPublicKey(device_id, *verified, bind_login_key)) {
+            SendFailure(hdl, failure, "device_key_binding_failed");
           } else {
-            if (result.retry_after > 0) {
-              SetFailure(failure, unavailable ? "CREDENTIAL_SERVICE_BUSY" : "AUTHENTICATION_THROTTLED",
-                         unavailable ? "Credential service busy" : "Too many authentication attempts");
-              failure["retry_after"] = result.retry_after;
-            }
-            send_msg_(hdl, failure);
+            on_verified();
           }
         };
       },
@@ -287,11 +298,8 @@ bool SignalNegotiation::login_user(websocketpp::connection_hdl hdl,
   const auto connection = hdl.lock();
   if (!connection) return false;
   if (!transmission_manager_->GetUserId(hdl).empty()) {
-    send_msg_(hdl, {{"type", "login"},
-                    {"user_id", ""},
-                    {"status", "fail"},
-                    {"reason", "Already authenticated"}});
-    return false;
+    return SendFailure(hdl, {{"type", "login"}, {"user_id", ""}, {"status", "fail"},
+                             {"reason", "Already authenticated"}}, "already_authenticated");
   }
 
   if (j.contains("device_key"))
@@ -318,17 +326,14 @@ bool SignalNegotiation::login_user(websocketpp::connection_hdl hdl,
                   {"user_id", ""},
                   {"status", "fail"},
                   {"reason", "Authentication failed"}};
-  if (!ValidDeviceCredentials(host_id, password)) {
-    send_msg_(hdl, failure);
-    return false;
-  }
+  if (!ValidDeviceCredentials(host_id, password))
+    return SendFailure(hdl, failure, "invalid_device_credentials");
 
   const auto login_key = device_db_manager_->ReadLoginPublicKey(
       host_id.rfind("C-", 0) == 0 ? host_id.substr(2) : host_id);
   if (login_key && !login_key->empty()) {
     SetFailure(failure, "DEVICE_KEY_REQUIRED", "Device key authentication required");
-    send_msg_(hdl, failure);
-    return false;
+    return SendFailure(hdl, failure, "device_key_required");
   }
 
   auto completed = std::make_shared<bool>(false);
@@ -348,8 +353,7 @@ bool SignalNegotiation::login_user(websocketpp::connection_hdl hdl,
     }
     if (!expires) {
       failure["reconnect_rejected"] = true;
-      send_msg_(hdl, failure);
-      return false;
+      return SendFailure(hdl, failure, "reconnect_credential_rejected");
     }
     // High-entropy credentials use a bounded digest lookup, not the password
     // work queue or its per-IP quota. Never silently fall back to Argon2 here.
@@ -380,7 +384,7 @@ void SignalNegotiation::RegisterDevice(
         return [this, hdl, kind, login_public_key, failure, finish, password, record] {
           if (hdl.expired() || !transmission_manager_->GetUserId(hdl).empty()) return;
           if (!record) {
-            send_msg_(hdl, failure);
+            SendFailure(hdl, failure, "registration_credential_generation_failed");
             return;
           }
           finish(device_db_manager_->RegisterDevice(kind, password, *record, login_public_key),
@@ -424,10 +428,8 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
     std::string ret_password = dev_cred.password;
     bool update_password = dev_cred.update;
 
-    if (ret_host_id.empty()) {
-      send_msg_(hdl, failure);
-      return false;
-    }
+    if (ret_host_id.empty())
+      return SendFailure(hdl, failure, "registration_failed");
 
     // Recheck at the binding boundary: queued legacy logins cannot cross a key
     // migration, and a deleted device or changed key cannot complete login.
@@ -435,8 +437,7 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
     if (!login_key || *login_key != verified_login_key) {
       if (login_key && !login_key->empty())
         SetFailure(failure, "DEVICE_KEY_REQUIRED", "Device key authentication required");
-      send_msg_(hdl, failure);
-      return false;
+      return SendFailure(hdl, failure, login_key ? "device_key_changed" : "device_record_unavailable");
     }
 
     if (!transmission_manager_->BindUserToWsHandle(ret_host_id, hdl,
@@ -446,8 +447,7 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
       if (registration && !device_db_manager_->RemoveDevice(ret_host_id)) {
         LOG_ERROR("Failed to remove unbound registration [{}]", ret_host_id);
       }
-      send_msg_(hdl, failure);
-      return false;
+      return SendFailure(hdl, failure, "connection_binding_failed");
     }
     if (!IsTemporaryControllerId(ret_host_id))
       transmission_manager_->BindHostToTransmission(ret_host_id, ret_host_id);
@@ -512,13 +512,11 @@ bool SignalNegotiation::CompleteLogin(websocketpp::connection_hdl hdl,
     if ((!verified_login_key.empty() && (!key || *key != verified_login_key)) ||
         (verified_login_key.empty() && key && !key->empty())) {
       SetFailure(failure, "DEVICE_KEY_REQUIRED", "Device key authentication required");
-      send_msg_(hdl, failure);
-      return false;
+      return SendFailure(hdl, failure, key ? "device_key_changed" : "device_record_unavailable");
     }
     if (!transmission_manager_->BindUserToWsHandle(host_id, hdl,
           verified_login_key.empty() ? "" : device_id)) {
-      send_msg_(hdl, failure);
-      return false;
+      return SendFailure(hdl, failure, "connection_binding_failed");
     }
     transmission_manager_->BindHostToTransmission(host_id, host_id);
     LOG_INFO("Receive login request with id [{}]", host_id);

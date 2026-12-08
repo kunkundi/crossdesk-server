@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "device_auth_limiter.h"
 #include "device_db_manager.h"
@@ -42,9 +43,12 @@ class SignalNegotiation {
       size_t source_credential_limit = 60);
   ~SignalNegotiation();
 
+  using SendLoginFailure = std::function<void(websocketpp::connection_hdl, json, const char*)>;
   void SetSendMsgCallback(
-      std::function<void(websocketpp::connection_hdl, json)> send_msg) {
-    send_msg_ = send_msg;
+      std::function<void(websocketpp::connection_hdl, json)> send_msg,
+      SendLoginFailure send_login_failure = {}) {
+    send_msg_ = std::move(send_msg);
+    send_login_failure_ = std::move(send_login_failure);
   }
 
   // Returns true for synchronous success. With a dispatcher, success is
@@ -141,6 +145,9 @@ class SignalNegotiation {
            std::owner_less<websocketpp::connection_hdl>> login_challenges_;
   std::chrono::steady_clock::time_point next_login_challenge_cleanup_{};
   CredentialWorkLimiter key_login_limiter_{DeviceAuthLimiter::Clock::now, 120};
+  // Diagnostics are server-owned string literals, separate from the wire reply.
+  bool SendFailure(websocketpp::connection_hdl hdl, json reply, const char* diagnostic);
+  SendLoginFailure send_login_failure_;
   std::function<void(websocketpp::connection_hdl, json)> send_msg_;
   std::mutex password_change_mutex_;
   std::unordered_map<std::string, PasswordChangeResult>
