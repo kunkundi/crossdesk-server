@@ -1967,6 +1967,9 @@ void SignalServer::ProcessMessage(
       case "new_candidate_mid"_H:
         valid = signal_negotiation_->new_candidate_mid(hdl, j);
         break;
+      case "device_invite"_H:
+        valid = signal_negotiation_->ManageInvite(hdl, j, state->source_address, dispatch);
+        break;
       case "change_password"_H:
         valid = signal_negotiation_->change_password(hdl, j, state->source_address,
                                              dispatch);

@@ -292,11 +292,12 @@ bool TransmissionManager::BindUserToWsHandle(const std::string& user_id,
 
 bool TransmissionManager::BindGuestToTransmission(
     const std::string& guest_id, const std::string& transmission_id,
-    websocketpp::connection_hdl hdl) {
+    websocketpp::connection_hdl hdl, const std::function<bool()>& authorize) {
   StateLock lock(*this);
-  if (guest_id.empty() || hdl.expired() || GetUserId(hdl) != guest_id ||
+  const auto connection = hdl.lock();
+  if (guest_id.empty() || !connection || GetUserId(hdl) != guest_id ||
       !IsTransmissionExist(transmission_id) ||
-      IsHostOfTransmission(guest_id, transmission_id)) {
+      IsHostOfTransmission(guest_id, transmission_id) || (authorize && !authorize())) {
     return false;
   }
 

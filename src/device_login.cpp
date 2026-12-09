@@ -140,7 +140,7 @@ bool SignalNegotiation::LoginWithKey(websocketpp::connection_hdl hdl,
         // Only the first binding uses legacy credentials. Never replace a key.
         AuthenticateDevice(hdl, source, id, password, failure,
             DeviceAuthLimiter::Operation::DeviceKeyBinding, dispatch,
-            [id, finish] {
+            [id, finish](const auto&) {
               finish({id, "", false}, false);
             }, public_key);
       }

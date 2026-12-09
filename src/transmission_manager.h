@@ -58,7 +58,8 @@ class TransmissionManager {
                                const std::string& transmission_id);
   bool BindGuestToTransmission(const std::string& guest_id,
                                const std::string& transmission_id,
-                               websocketpp::connection_hdl hdl);
+                               websocketpp::connection_hdl hdl,
+                               const std::function<bool()>& authorize = {});
   bool BindUserToWsHandle(const std::string& user_id,
                           websocketpp::connection_hdl hdl,
                           const std::string& verified_device_id = "");

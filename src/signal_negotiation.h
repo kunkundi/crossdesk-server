@@ -75,6 +75,8 @@ class SignalNegotiation {
   bool answer(websocketpp::connection_hdl hdl, const json& j);
   bool new_candidate(websocketpp::connection_hdl hdl, const json& j);
   bool new_candidate_mid(websocketpp::connection_hdl hdl, const json& j);
+  bool ManageInvite(websocketpp::connection_hdl hdl, const json& request,
+                    const std::string& source, const CredentialDispatch& dispatch);
   bool change_password(websocketpp::connection_hdl hdl, const json& j,
                        const std::string& source_address = "",
                        const CredentialDispatch& dispatch = {});
@@ -110,8 +112,9 @@ class SignalNegotiation {
                           const std::string& password, json failure,
                           DeviceAuthLimiter::Operation operation,
                           const CredentialDispatch& dispatch,
-                          std::function<void()> on_verified,
-                          const std::string& bind_login_key = "");
+                          std::function<void(const std::optional<DeviceDBManager::Invite>&)> on_verified,
+                          const std::string& bind_login_key = "",
+                          bool temporary = false);
   bool CompleteLogin(websocketpp::connection_hdl hdl, const json& request,
                      const std::string& host_id,
                      const DeviceCredential& credential, bool registration,
@@ -163,10 +166,19 @@ class SignalNegotiation {
   };
   using DeliveryKey = std::pair<std::string, std::string>;  // transmission, guest ID
   std::map<DeliveryKey, Delivery> deliveries_;  // Application worker only.
+  // A late retry can arrive after a newer request superseded its delivery.
+  struct InviteRequests {
+    std::string generation;
+    std::set<std::string> admitted;
+  };
+  std::map<websocketpp::connection_hdl, std::map<std::string, InviteRequests>,
+           std::owner_less<websocketpp::connection_hdl>> invite_requests_;
   uint64_t delivery_sequence_ = 0, receipts_ = 0, delivery_timeouts_ = 0, first_frames_ = 0;
   std::vector<int64_t> frame_times_ms_, receipt_times_ms_;
   std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>> receipt_hosts_;
   void AddLoginCapabilities(websocketpp::connection_hdl hdl, const json& request, json& reply);
+  bool AlreadyDelivered(const DeliveryKey& key, websocketpp::connection_hdl guest,
+                        const std::string& request_id);
   bool ConfirmDelivery(const DeliveryKey& key, websocketpp::connection_hdl host,
                        const std::string& delivery_id);
   SessionRecovery* recovery_ = nullptr;
