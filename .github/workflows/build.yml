@@ -273,6 +273,10 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Include the release Compose file in the image metadata
+        id: compose-base
+        run: echo "base=$(base64 -w0 compose.yaml)" >> "$GITHUB_OUTPUT"
+
       - name: Push Docker image to Docker Hub
         uses: docker/build-push-action@v6
         with:
@@ -280,6 +284,7 @@ jobs:
           file: docker/dockerfile
           platforms: ${{ matrix.platform }}
           push: true
+          labels: cn.crossdesk.server.compose-base64=${{ steps.compose-base.outputs.base }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:${{ github.ref_name }}-${{ matrix.arch }}
             ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:latest-${{ matrix.arch }}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host-side worker for CrossDesk admin updates. Requires Python 3.8+."""
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -18,7 +19,8 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 import zipfile
 
@@ -42,30 +44,84 @@ def canonical_platform(value):
             "linux/amd64/v1": "linux/amd64", "linux/x86_64": "linux/amd64"}.get(value, value)
 
 
-def docker_hub_image(tag, requested_platform):
-    namespace, repository = IMAGE.split("/")
-    url = f"https://hub.docker.com/v2/namespaces/{namespace}/repositories/{repository}/tags/{tag}"
-    req = Request(url, headers={"Accept": "application/json", "User-Agent": "CrossDesk-Updater"})
-    try:
-        with urlopen(req, timeout=30) as response:
-            data = json.loads(response.read(1024 * 1024))
-    except HTTPError as exc:
-        reason = "image_unavailable" if exc.code == 404 else "hub_unavailable"
-        raise DockerImageError(reason, f"Docker Hub returned HTTP {exc.code} for {tag}") from exc
-    except (URLError, OSError, http.client.HTTPException, ValueError) as exc:
-        raise DockerImageError("hub_unavailable", f"Cannot read the Docker Hub tag {tag}") from exc
-    if not isinstance(data, dict) or data.get("name") != tag or not isinstance(data.get("images"), list):
-        raise DockerImageError("hub_unavailable", f"Invalid Docker Hub response for {tag}")
+def registry_json(url, accept="application/json", token=None):
+    req = Request(url, headers={"Accept": accept, "User-Agent": "CrossDesk-Updater"})
+    if token:
+        req.add_unredirected_header("Authorization", "Bearer " + token)
+    with urlopen(req, timeout=15) as response:
+        raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Oversize registry response")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid registry response")
+        return data, response.headers
+
+
+def registry_release(registry, platform):
+    token = None
+    if registry == "https://registry-1.docker.io":
+        auth, _ = registry_json("https://auth.docker.io/token?service=registry.docker.io"
+                                f"&scope=repository:{IMAGE}:pull")
+        token = auth["token"]
+    repo = f"{registry}/v2/{IMAGE}"
+    page = repo + "/tags/list?n=1000"
+    tag = None
+    visited = set()
+    while page not in visited:
+        visited.add(page)
+        data, headers = registry_json(page, token=token)
+        tags = data.get("tags")
+        if data.get("name") != IMAGE or not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            raise ValueError("Invalid registry tag list")
+        for candidate in tags:
+            if TAG.fullmatch(candidate) and (tag is None or version(candidate) > version(tag)):
+                tag = candidate
+        if not headers.get("Link") and len(tags) < 1000:
+            break
+        if not tags:
+            raise ValueError("Empty registry continuation page")
+        page = repo + "/tags/list?n=1000&last=" + quote(tags[-1], safe="")
+    else:
+        raise ValueError("Registry tag pagination did not advance")
+    if tag is None:
+        raise DockerImageError("image_unavailable", f"No stable version in {IMAGE}")
+    accept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
+    index, _ = registry_json(f"{repo}/manifests/{tag}", accept, token)
+    if index.get("schemaVersion") != 2 or not isinstance(index.get("manifests"), list):
+        raise ValueError(f"Invalid image index for {tag}")
     digests = set()
-    for entry in data["images"]:
+    for entry in index["manifests"]:
         if not isinstance(entry, dict):
+            raise ValueError(f"Invalid manifest descriptor for {tag}")
+        descriptor = entry.get("platform")
+        if not isinstance(descriptor, dict):
             continue
-        descriptor = "/".join(filter(None, (entry.get("os"), entry.get("architecture"), entry.get("variant"))))
-        if canonical_platform(descriptor) == requested_platform and DIGEST.fullmatch(entry.get("digest") or ""):
-            digests.add(entry["digest"])
+        name = "/".join(str(descriptor.get(k)) for k in ("os", "architecture", "variant") if descriptor.get(k))
+        if canonical_platform(name) == platform:
+            digest = entry.get("digest")
+            if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                raise ValueError(f"Invalid {platform} digest for {tag}")
+            digests.add(digest)
     if len(digests) != 1:
-        raise DockerImageError("image_unavailable", f"Expected one {requested_platform} image for {tag}")
-    return {"platform": requested_platform, "digest": digests.pop()}
+        raise DockerImageError("image_unavailable", f"Expected one {platform} image for {tag}")
+    return {"tag_name": tag}, {"platform": platform, "digest": digests.pop()}
+
+
+def compose_release(platform):
+    mirrors = json.loads(run(["docker", "info", "--format", "{{json .RegistryConfig.Mirrors}}"], capture=True)) or []
+    registries = [url.rstrip("/") for url in mirrors if url.startswith("https://")]
+    last_error = None
+    for registry in dict.fromkeys([*registries, "https://registry-1.docker.io"]):
+        try:
+            return registry_release(registry, platform)
+        except (OSError, http.client.HTTPException, KeyError, ValueError) as exc:
+            if isinstance(exc, DockerImageError) or not isinstance(last_error, DockerImageError):
+                last_error = exc
+            print(f"Cannot query registry {registry}: {exc}", file=sys.stderr, flush=True)
+    if isinstance(last_error, DockerImageError):
+        raise last_error
+    raise DockerImageError("hub_unavailable", "Cannot read stable images from the Docker registry") from last_error
 
 
 def version(tag):
@@ -121,8 +177,8 @@ def restore(src, dst):
     copy(src, dst)
 
 
-def release_info(ref="latest"):
-    req = Request(f"https://api.github.com/repos/{REPO}/releases/{ref}",
+def release_info():
+    req = Request(f"https://api.github.com/repos/{REPO}/releases/latest",
                   headers={"Accept": "application/vnd.github+json", "User-Agent": "CrossDesk-Updater"})
     with urlopen(req, timeout=30) as response:
         release = json.loads(response.read(1024 * 1024))
@@ -142,11 +198,9 @@ def asset_info(release, name):
     return asset
 
 
-def download(release, name, dest):
-    asset = asset_info(release, name)
-    url = f"https://github.com/{REPO}/releases/download/{release['tag_name']}/{name}"
+def download_asset(request, asset, output):
     hashed = hashlib.sha256()
-    with urlopen(url, timeout=60) as response, dest.open("xb") as output:
+    with urlopen(request, timeout=60) as response:
         size = 0
         for chunk in iter(lambda: response.read(256 * 1024), b""):
             size += len(chunk)
@@ -158,30 +212,28 @@ def download(release, name, dest):
         raise ValueError("Release asset verification failed")
 
 
-def release_image(release, requested_platform):
-    tag = release["tag_name"]
-    if version(tag) < (1, 1, 47):
-        return docker_hub_image(tag, requested_platform)
+def download(release, name, dest):
+    asset = asset_info(release, name)
+    with dest.open("xb") as output:
+        asset_id = asset.get("id")
+        if type(asset_id) is int and asset_id > 0:
+            url = f"https://api.github.com/repos/{REPO}/releases/assets/{asset_id}"
+            req = Request(url, headers={"Accept": "application/octet-stream", "User-Agent": "CrossDesk-Updater"})
+            try:
+                download_asset(req, asset, output)
+                return
+            except (URLError, TimeoutError, ConnectionError, ssl.SSLError, http.client.HTTPException):
+                # Retry the public download URL from byte zero after a transport failure.
+                output.seek(0)
+                output.truncate()
+        url = f"https://github.com/{REPO}/releases/download/{release['tag_name']}/{name}"
+        download_asset(url, asset, output)
 
-    name = "docker-image.json"
-    try:
-        if asset_info(release, name)["size"] > 16384:
-            raise ValueError("Oversize image digest file")
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / name
-            download(release, name, path)
-            metadata = json.loads(path.read_bytes())
-        if not isinstance(metadata, dict) or metadata.get("image") != IMAGE + ":" + tag:
-            raise ValueError("Unexpected release image")
-        platforms = metadata.get("platforms")
-        if not isinstance(platforms, dict):
-            raise ValueError("Missing release image platforms")
-    except (OSError, http.client.HTTPException, ValueError) as exc:
-        raise DockerImageError("release_image_unavailable", f"Cannot verify {name} for {tag}: {exc}") from exc
-    digest = platforms.get(requested_platform)
-    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
-        raise DockerImageError("image_unavailable", f"Missing {requested_platform} digest for {tag}")
-    return {"platform": requested_platform, "digest": digest}
+
+def image_compose_file(ref):
+    labels = json.loads(run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", ref], capture=True))
+    value = (labels or {}).get("cn.crossdesk.server.compose-base64")
+    return base64.b64decode(value, validate=True) if value is not None else None
 
 
 def unpack(package, stage, binary):
@@ -293,6 +345,30 @@ class Deployment:
                            capture=True).decode().strip()
         return canonical_platform(selected)
 
+    def stage_compose_file(self, stage, current, live_image, target_ref):
+        target_base = image_compose_file(target_ref)
+        if target_base is None:
+            return  # Older images rely on the deployment's base file and overrides.
+        base = (self.directory / "compose.yaml").read_bytes()
+        if base == target_base:
+            return
+        previous_base = image_compose_file(live_image)
+        # Released updaters starting at v1.1.46 used two known base files before images carried the label.
+        if previous_base is not None:
+            previous_digest = hashlib.sha256(previous_base).hexdigest()
+        elif current in ("v1.1.46", "v1.1.47"):
+            previous_digest = "5715b83bb996f8b85e9c178df3dbce9237cda8e59b97b63d67560ff6d1f317be"
+        elif (1, 1, 48) <= version(current) <= (1, 1, 51):
+            previous_digest = "7f43f607fa2b0dab7e37494edd54ad202fc6d574aaa74de4d42e5cc8e4c0ec85"
+        else:
+            previous_digest = None
+        if previous_digest == hashlib.sha256(target_base).hexdigest():
+            return
+        if previous_digest != hashlib.sha256(base).hexdigest():
+            raise ValueError("Move local changes to an override and use the target image's compose.yaml")
+        (stage / "previous-compose.sha256").write_text("sha256:" + previous_digest, encoding="ascii")
+        (stage / "compose.yaml").write_bytes(target_base)
+
     def prepare(self, release, current, stage, image):
         target = release["tag_name"]
         if self.mode == "compose":
@@ -305,8 +381,8 @@ class Deployment:
             if volume["type"] != "bind":
                 raise ValueError("Expected a host data directory")
             container = self.compose("ps", "-q", "crossdesk-server", capture=True).decode().strip()
-            live_ref, mounts = json.loads(run(["docker", "inspect", "--format",
-                "[{{json .Config.Image}},{{json .Mounts}}]", container], capture=True))
+            live_ref, mounts, live_image = json.loads(run(["docker", "inspect", "--format",
+                "[{{json .Config.Image}},{{json .Mounts}},{{json .Image}}]", container], capture=True))
             live = next((v for v in mounts if v["Destination"] == volume["target"]), {})
             if (live_ref != current_ref or live.get("Type") != "bind" or
                     live["Source"] != volume["source"] or
@@ -322,18 +398,8 @@ class Deployment:
                 raise ValueError("Expected one pinned CROSSDESK_IMAGE entry in .env")
             (stage / ".env").write_bytes(new)
             (stage / "previous.env").write_bytes(old)
-            base = self.directory / "compose.yaml"
-            new_digest = asset_info(release, "compose.yaml")["digest"]
-            local_digest = "sha256:" + hashlib.sha256(base.read_bytes()).hexdigest()
-            if local_digest != new_digest:
-                previous = release_info("tags/" + current)
-                old_digest = asset_info(previous, "compose.yaml")["digest"]
-                if old_digest != new_digest:
-                    if local_digest != old_digest:
-                        raise ValueError("Move local changes to an override and use the target release compose.yaml")
-                    (stage / "previous-compose.sha256").write_text(local_digest, encoding="ascii")
-                    download(release, "compose.yaml", stage / "compose.yaml")
             run(["docker", "pull", "--platform", image["platform"], target_ref])
+            self.stage_compose_file(stage, current, live_image, target_ref)
             return
         arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
         suffix = "windows-x64" if os.name == "nt" else "linux-" + arch[platform.machine().lower()]
@@ -519,18 +585,18 @@ class Worker:
             if not TAG.fullmatch(running):
                 self.publish("unversioned", running)
                 return
-            release = release_info()
+            image = None
+            if self.deploy.mode == "compose":
+                selected = self.deploy.compose_platform(self.deploy.compose_config())
+                release, image = compose_release(selected)
+            else:
+                release = release_info()
             tag = release["tag_name"]
             newer = version(tag) > version(running)
             if action == "install" and (not newer or running != current or tag != target):
                 raise ValueError("Release or running version changed; check again")
-            image = None
-            if self.deploy.mode == "compose":
-                current, target = running, tag
-                selected = self.deploy.compose_platform(self.deploy.compose_config())
-                image = release_image(release, selected)
-                if action == "install" and image != confirmed_image:
-                    raise DockerImageError("image_changed", "Release image digest or deployment platform changed")
+            if action == "install" and image != confirmed_image:
+                raise DockerImageError("image_changed", "Release image digest or deployment platform changed")
             if action == "check":
                 self.publish("available" if newer else "current", running, tag, image=image)
             else:

@@ -4,7 +4,7 @@
 
 在「关于 → 版本升级」中点击「检查更新」，查看目标版本，输入管理员密码并确认安装。下载在服务运行期间进行。切换版本时信令会中断，浏览器重新连接后需要再次登录。新版启动后，升级程序默认在 5 分钟内通过本机 HTTPS `/stats` 重试版本校验。确认目标版本后立即完成升级，超时则进入恢复流程。回滚启动旧版后也使用 5 分钟的校验窗口。可以关闭浏览器，稍后重新登录查看结果。
 
-升级目标来自项目 GitHub Releases 的最新稳定 `vX.Y.Z`。Linux 和 Windows 原生部署会校验发布包的 SHA-256 并安装同版本的程序和页面。Coturn 单独维护。
+Compose 部署从 Docker 镜像仓库选择版本号最高的稳定标签 `vX.Y.Z`。Linux 和 Windows 原生部署从项目 GitHub Releases 获取最新稳定版，校验发布包的 SHA-256，并安装同版本的程序和页面。Coturn 单独维护。
 
 ### 标准部署
 
@@ -20,7 +20,7 @@ Linux 安装器使用实际数据目录里的证书核实本机信令端口。Wi
 
 已启用升级服务的实例继续使用原服务。较早 Release（包括 `v1.1.47`）使用下方的手动配置。已有标准路径的 Linux 原生服务可用新包的安装器接入，端口填写现有信令端口；已有 Compose 项目需保留原来的 `.env`、数据挂载和覆盖文件，并按下文为旧基础配置加入 `compose.update.yaml`。Windows 从旧启动方式迁移时先停止原信令和旧升级任务，再在同一安装目录使用新包的启动器，保留原证书、数据库、端口和账户。
 
-从 `v1.1.47` 起，GitHub Release 附带 `docker-image.json`，记录官方 Docker Hub 镜像在各平台的 SHA-256 摘要。Compose 升级程序校验附件的大小和 SHA-256，再核对镜像仓库、版本和部署平台。安装前会重新校验，并按确认的摘要拉取镜像。Docker 可使用宿主机已有的镜像加速配置。`.env` 中的 `CROSSDESK_IMAGE` 将固定为 `仓库:版本@sha256:摘要`。更早的目标版本仍通过 Docker Hub API 查询。
+Compose 宿主机升级程序依次查询 Docker Engine 配置的 HTTPS 镜像加速器和 Docker Hub 的官方仓库 `crossdesk/crossdesk-server`。检查更新时只读取标签和多平台镜像清单。安装前重新核对版本、平台和 SHA-256，再由 Docker 按摘要拉取镜像，并将 `.env` 中的 `CROSSDESK_IMAGE` 固定为 `仓库:版本@sha256:摘要`。所用加速器需要支持匿名读取 Registry V2 标签和清单；版本和摘要以该仓库返回的信息为准。
 
 ## Linux 宿主机
 
@@ -38,7 +38,7 @@ install -d -m 0755 /var/lib/crossdesk-updater/control
 
 1. 将同一 Release 的 `compose.update.yaml` 放在部署目录的 `compose.yaml` 旁，在该目录的 `.env` 中设置 `COMPOSE_FILE=compose.yaml:compose.update.yaml`。若已有覆盖文件，将升级文件追加到现有文件列表。保留与运行容器一致的单行 `CROSSDESK_IMAGE` 配置，支持已有的固定版本 tag 和升级程序写入的带摘要版本。
 2. 执行 `install -d -m 0700 /var/lib/crossdesk-updater/control/requests`。进入部署目录执行 `docker compose config -q && docker compose up -d --no-build crossdesk-server`。容器读取升级状态并写入请求目录，宿主机执行 Docker 操作。
-3. 使用下面的 systemd 单元。将 `/opt/crossdesk` 换成包含该项目 `.env` 和 `compose.yaml` 的实际目录。服务需要访问该项目所用的本地 Docker Engine。升级会保留部署覆盖文件，上游基础 Compose 有变化时更新原版 `compose.yaml`。若基础文件也有本地修改，将自定义项移入覆盖文件，并使用目标版本的官方基础文件后重试。
+3. 使用下面的 systemd 单元。将 `/opt/crossdesk` 换成包含该项目 `.env` 和 `compose.yaml` 的实际目录。服务需要访问该项目所用的本地 Docker Engine。升级会保留部署覆盖文件。带有基础配置的目标镜像从 `cn.crossdesk.server.compose-base64` 标签提供官方 `compose.yaml`，升级程序在上游配置变化时更新原版文件。旧镜像没有这个标签，升级时使用宿主机现有配置。若基础文件也有本地修改，将自定义项移入覆盖文件，并使用目标版本的官方基础文件后重试。
 
 **Linux 原生 systemd** 使用[原生部署指南](NATIVE.md)的路径和 `crossdesk-server.service`。执行以下命令，在 `/etc/crossdesk/server.env` 中设置 `CROSSDESK_UPDATE_DIR=/var/lib/crossdesk-updater/control`，然后重启信令服务。
 
@@ -100,13 +100,13 @@ After the new server starts, the updater retries the local HTTPS `/stats` versio
 
 With the bundled installers, prepare the deployment configuration and run `sudo python3 install-linux.py compose` for [Compose](DEPLOYMENT_EN.md) or `sudo python3 install-linux.py systemd --port 9090` for [native Linux](NATIVE_EN.md). Both install and enable the host updater. On [Windows](WINDOWS_EN.md), run `Start-CrossDesk.exe 9090` in the extracted directory. The launcher includes its runtime, supervises signaling and stores recovery data in `updater-state`. Use the same launcher for scheduled startup. Stop any old signaling process and updater task before migrating.
 
-Starting with `v1.1.47`, each GitHub Release includes `docker-image.json` with the official Docker Hub image digests by platform. The Compose worker verifies the asset size and SHA-256, checks the repository, tag and platform, and repeats the checks before installation. Docker pulls the verified platform manifest through its configured registry or mirror. The worker pins `CROSSDESK_IMAGE` as `repository:tag@sha256:digest`. Earlier target releases use the Docker Hub API.
+The Compose worker queries the Docker Engine's configured HTTPS mirrors in order, then Docker Hub for the official `crossdesk/crossdesk-server` repository. Checks read only tags and the multi-platform manifest for the highest stable `vX.Y.Z` tag. Before installation the worker verifies the version, platform and SHA-256 again. Docker pulls the confirmed manifest and the worker pins `CROSSDESK_IMAGE` as `repository:tag@sha256:digest`. Mirrors must support anonymous Registry V2 tag and manifest reads. The selected registry supplies both the version and digest. Native Linux and Windows deployments use GitHub Releases.
 
 For `v1.1.47`, download the supplemental `crossdesk-update-release.py` asset and install it at the worker path shown above. Restart the worker after replacing it.
 
 For older packages or a custom installation, use Python 3.8+ and the matching updater asset. Keep one worker per instance. The example unit above uses the documented deployment paths. Set `--tls-name` to a name or IP on the signaling certificate, `--port` to the signaling port, and `--ca-file` to the private CA if applicable. The worker verifies the local HTTPS endpoint over loopback.
 
-- **Compose** — add the release’s `compose.update.yaml` to the project’s `COMPOSE_FILE` in `.env`, pin the running official image tag, create the host control directories as shown above and recreate the signaling service. Run the worker in `compose` mode with the project directory. Keep local Compose changes in override files. If the base changed both locally and upstream, move customizations into an override and use the target release’s base file before retrying.
+- **Compose** — add the release’s `compose.update.yaml` to the project’s `COMPOSE_FILE` in `.env`, pin the running official image tag, create the host control directories as shown above and recreate the signaling service. Run the worker in `compose` mode with the project directory. The worker reads the official base file from the target image’s `cn.crossdesk.server.compose-base64` label. Older target images use the existing deployment configuration. Keep local Compose changes in override files. If the base changed both locally and upstream, move customizations into an override and use the target release’s base file before retrying.
 - **Linux systemd** — use the paths in the [native deployment guide](NATIVE_EN.md), grant the `crossdesk` group write access to the requests directory and set `CROSSDESK_UPDATE_DIR=/var/lib/crossdesk-updater/control` in the signaling environment. Run the example unit with mode `systemd` and the native signaling port.
 - **Windows** — schedule the signaling executable directly, set `CROSSDESK_UPDATE_DIR` to the control directory in the task's persistent environment, and run the Windows command above under the same deployment account. Use a separate startup task for the Python worker and restrict the state directory to the deployment account and administrators.
 
