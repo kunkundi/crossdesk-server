@@ -11,6 +11,7 @@
 #include <chrono>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -33,6 +34,7 @@
 #include "session_recovery.h"
 #include "credential_queue.h"
 #include "signal_negotiation.h"
+#include "trusted_proxy.h"
 
 using nlohmann::json;
 
@@ -72,7 +74,8 @@ class SignalServer {
   struct ConnectionState {
     uint64_t id = 0;
     websocketpp::connection_hdl handle;
-    std::string source_address;  // Set before publication; transport peer IP.
+    std::string peer_address;    // TCP peer IP; immutable after accept.
+    std::string source_address;  // Resolved client IP; immutable once published.
     std::string device_id;  // Accessed only on the network thread.
     std::string diagnostic_id;  // First valid client claim; network thread only.
     uint64_t diagnostic_sequence = 0;
@@ -124,6 +127,10 @@ class SignalServer {
   void StopAdminListener();
   AdminConnectionCapacity ConnectionCapacity() const;
   void PublishAdminCapacity();
+  static std::string NormalizePeerAddress(
+      const websocketpp::lib::asio::ip::address& address);
+  std::string ResolveClientAddress(const std::string& peer_address,
+                                   const server::connection_ptr& con);
   static AdminHttpRequest HttpRequest(const server::connection_ptr& con,
                                       std::string source);
   static void SetAdminResponse(server::connection_ptr con,
@@ -206,6 +213,9 @@ class SignalServer {
   server server_;
   uint16_t port_;
   std::string certs_dir_;
+  TrustedProxyResolver trusted_proxies_;  // Read-only after startup.
+  std::atomic<int64_t> next_proxy_warning_ms_{
+      std::numeric_limits<int64_t>::min()};
   // Only the network thread touches the endpoint and the connection map.
   std::map<websocketpp::connection_hdl, std::shared_ptr<ConnectionState>,
            std::owner_less<websocketpp::connection_hdl>>

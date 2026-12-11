@@ -125,6 +125,12 @@ SignalServer::SignalServer(uint16_t port, std::string certs_dir,
       "db_path: {}",
       port_, certs_dir_, db_path);
 
+  trusted_proxies_ = TrustedProxyResolver::FromEnvironment();
+  if (!trusted_proxies_.Empty()) {
+    LOG_INFO("Trusted reverse proxies enabled ({} rule(s)): {}",
+             trusted_proxies_.Size(), trusted_proxies_.Summary());
+  }
+
   if (!EnvString("CROSSDESK_ADMIN_PORT").empty()) {
     admin_listener_ = std::make_unique<AdminListener>();
     fd_reserve_ += kAdminConnections;
@@ -466,6 +472,7 @@ size_t SignalServer::SourceTrackingLimit() const {
 }
 
 bool SignalServer::AdmitSource(const std::string& address) {
+  if (trusted_proxies_.IsTrusted(address)) return true;
   const auto now = Clock::now();
   auto it = handshake_sources_.find(address);
   if (it == handshake_sources_.end()) {
@@ -502,7 +509,7 @@ void SignalServer::CompleteHandshake(
   if (!state->handshake_pending) return;
   state->handshake_pending = false;
   pending_handshakes_.erase(state->handle);
-  auto it = handshake_sources_.find(state->source_address);
+  auto it = handshake_sources_.find(state->peer_address);
   if (it != handshake_sources_.end()) {
     auto& source = it->second;
     if (source.active) --source.active;
@@ -807,21 +814,18 @@ void SignalServer::AcceptNext() {
     }
     asio::error_code peer_error;
     auto peer = socket->remote_endpoint(peer_error);
-    std::string source_address = "unknown";
+    std::string peer_address = "unknown";
     if (!peer_error) {
-      auto address = peer.address();
-      if (address.is_v6() && address.to_v6().is_v4_mapped())
-        address =
-            asio::ip::make_address_v4(asio::ip::v4_mapped, address.to_v6());
-      source_address = address.to_string();
+      peer_address = NormalizePeerAddress(peer.address());
     }
-    if (!AdmitSource(source_address)) {
+    if (!AdmitSource(peer_address)) {
       socket->close(peer_error);
       AcceptNext();
       return;
     }
     auto state = std::make_shared<ConnectionState>();
-    state->source_address = source_address;
+    state->peer_address = peer_address;
+    state->source_address = peer_address;
     server::connection_ptr con;
     try {
       con = server_.get_connection();
@@ -865,6 +869,10 @@ bool SignalServer::OnOpen(websocketpp::connection_hdl hdl) {
   auto it = connections_.find(hdl);
   if (it == connections_.end()) return false;
   auto& state = *it->second;
+  websocketpp::lib::error_code ec;
+  if (auto con = server_.get_con_from_hdl(hdl, ec); !ec && con) {
+    state.source_address = ResolveClientAddress(state.peer_address, con);
+  }
   state.opened = true;
   CompleteHandshake(it->second, true);
   ++diagnostics_.opened;
@@ -1053,6 +1061,38 @@ bool SignalServer::OnHeartbeat(websocketpp::connection_hdl hdl, std::string) {
   return true;
 }
 
+std::string SignalServer::NormalizePeerAddress(
+    const websocketpp::lib::asio::ip::address& address) {
+  namespace asio = websocketpp::lib::asio;
+  if (address.is_v6() && address.to_v6().is_v4_mapped()) {
+    return asio::ip::make_address_v4(asio::ip::v4_mapped, address.to_v6())
+        .to_string();
+  }
+  return address.to_string();
+}
+
+std::string SignalServer::ResolveClientAddress(
+    const std::string& peer_address, const server::connection_ptr& con) {
+  if (trusted_proxies_.Empty() || !con) return peer_address;
+  const auto result = trusted_proxies_.Resolve(
+      peer_address, con->get_request_header("X-Forwarded-For"));
+  if (result.malformed_header) {
+    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            Clock::now().time_since_epoch())
+                            .count();
+    auto next_ms = next_proxy_warning_ms_.load(std::memory_order_relaxed);
+    if (now_ms >= next_ms &&
+        next_proxy_warning_ms_.compare_exchange_strong(
+            next_ms, now_ms + 300000, std::memory_order_relaxed)) {
+      LOG_WARN(
+          "Ignored malformed X-Forwarded-For header from trusted proxy {}; "
+          "falling back to peer IP",
+          peer_address);
+    }
+  }
+  return result.address;
+}
+
 AdminHttpRequest SignalServer::HttpRequest(const server::connection_ptr& con,
                                            std::string source) {
   return {con->get_request().get_method(),
@@ -1087,6 +1127,8 @@ void SignalServer::OnHttp(websocketpp::connection_hdl hdl) {
   auto con = server_.get_con_from_hdl(hdl);
   auto it = connections_.find(hdl);
   if (it == connections_.end()) return;
+  it->second->source_address =
+      ResolveClientAddress(it->second->peer_address, con);
   CompleteHandshake(it->second, true);
   const auto resource = con->get_resource();
   const bool admin = AdminController::IsAdminRoute(resource);
@@ -1428,7 +1470,25 @@ void SignalServer::Run() {
   ReloadTlsContext();  // Invalid startup configuration is a process-level
                        // error.
   namespace asio = websocketpp::lib::asio;
-  acceptor_ = OpenListener(server_, Tcp::endpoint(Tcp::v4(), port_), kListenBacklog);
+  const std::string bind = EnvString("CROSSDESK_SERVER_BIND");
+  Tcp::endpoint listen_endpoint(Tcp::v4(), port_);
+  if (!bind.empty()) {
+    asio::error_code ec;
+    const auto address = asio::ip::make_address(bind, ec);
+    if (ec)
+      throw std::invalid_argument(
+          "CROSSDESK_SERVER_BIND must be a numeric IP address");
+    listen_endpoint = Tcp::endpoint(address, port_);
+  }
+  try {
+    acceptor_ = OpenListener(server_, listen_endpoint, kListenBacklog);
+  } catch (const std::system_error& error) {
+    throw std::system_error(
+        error.code(),
+        "Cannot listen on CROSSDESK_SERVER_BIND=" +
+            (bind.empty() ? std::string("0.0.0.0") : bind) +
+            " port=" + std::to_string(port_));
+  }
   PrepareAdminListener();
   signals_ = std::make_unique<websocketpp::lib::asio::signal_set>(
       server_.get_io_service(), SIGINT, SIGTERM);
@@ -1480,8 +1540,9 @@ void SignalServer::Run() {
   ScheduleMaintenance();
   ScheduleLoopMonitor();
   ScheduleCredentialPump();
-  LOG_INFO("Signal server listening on port [{}], waiting for connections...",
-           port_);
+  LOG_INFO(
+      "Signal server listening on [{}]:{}, waiting for connections...",
+      acceptor_->local_endpoint().address().to_string(), port_);
   // Never stop/re-listen a used endpoint on exception. Unknown exceptions,
   // invalid listener state and allocation failure exit for the supervisor.
   server_.run();

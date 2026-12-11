@@ -28,6 +28,8 @@ Complete these values in a text editor and replace every example address. Public
 | `EXTERNAL_IP` | Public IP used for the default TURN endpoint and generated certificate |
 | `INTERNAL_IP` | Local interface IP used by Coturn for listening and relaying |
 | `CROSSDESK_SERVER_PORT` | Shared WSS / HTTPS port; Compose defaults to `9099` |
+| `CROSSDESK_SERVER_BIND` | Optional signaling bind IP (empty binds `0.0.0.0`; set `127.0.0.1` for local reverse proxies) |
+| `CROSSDESK_TRUSTED_PROXIES` | Optional comma-separated trusted proxy IPs/CIDRs (e.g. `127.0.0.1,::1`); empty ignores `X-Forwarded-For` |
 | `COTURN_PORT` | STUN / TURN port; defaults to `3478` |
 | `MIN_PORT` / `MAX_PORT` | TURN media port range; defaults to `50000`–`60000` |
 | `COTURN_AUTH_SECRET` | Signing secret shared by signaling and Coturn; never enter it in clients |
@@ -69,6 +71,21 @@ This starts the Compose stack and enables the host updater at boot. Once signed 
 `crossdesk_server` creates its certificate and database on first startup; `crossdesk_coturn` waits for the certificate files. The Compose health check only verifies that the key/certificate files exist. Also verify the status API below and an actual client connection.
 
 All connection examples below use the Compose default, **9099**. If you change it, update subsequent URLs and client settings as well. Running the binary directly without a port argument defaults to **9090**.
+
+<a id="reverse-proxy"></a>
+
+### Reverse proxy (Nginx / Caddy)
+
+When placing Nginx or Caddy in front of `crossdesk-server` (for example, to share port 443 and manage TLS certificates), set:
+
+```dotenv
+CROSSDESK_SERVER_BIND=127.0.0.1
+CROSSDESK_TRUSTED_PROXIES=127.0.0.1,::1
+```
+
+- **Secure by default**: when `CROSSDESK_TRUSTED_PROXIES` is empty, forwarding headers are ignored and the TCP peer IP is always used. When configured, `X-Forwarded-For` is parsed strictly from right to left only for connections whose TCP peer matches the allowlist (`X-Real-IP` is not read; invalid entries and `/0` wildcards fail fast at startup). Both the signaling listener and the dedicated admin listener use the same allowlist.
+- **Proxy configuration**: point the upstream explicitly to `https://127.0.0.1:9099` (avoid `localhost`, which may resolve to `::1` first), forward WebSocket upgrades, and ensure the proxy appends `X-Forwarded-For` (e.g. `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` in Nginx, or Caddy's default `reverse_proxy`).
+- **Updater and edge limits**: keep `CROSSDESK_SERVER_BIND` empty (`0.0.0.0`) or `127.0.0.1` when using the host updater. Connections from trusted proxies bypass per-source TCP handshake failure throttling (application authentication, queue, and risk limits still enforce per resolved client IP); configure basic connection or request rate limits at Nginx/Caddy as well.
 
 ### TURN relay destinations
 
