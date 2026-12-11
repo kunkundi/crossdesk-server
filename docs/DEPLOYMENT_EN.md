@@ -25,9 +25,10 @@ Complete these values in a text editor and replace every example address. Public
 | Variable | Purpose / default |
 | --- | --- |
 | `CROSSDESK_IMAGE` | Fixed release tag matching the deployment files |
-| `EXTERNAL_IP` | Public IP used for the default TURN endpoint and generated certificate |
-| `INTERNAL_IP` | Local interface IP used by Coturn for listening and relaying |
-| `CROSSDESK_SERVER_PORT` | Shared WSS / HTTPS port; Compose defaults to `9099` |
+| `EXTERNAL_IP` | Optional static public IPv4 (1:1 NAT mapping and fallback public host); leave empty for non-NAT, IPv6-only, or LAN deployments |
+| `INTERNAL_IP` | Optional local interface IP for Coturn listening and relaying; empty lets Coturn auto-detect host interfaces |
+| `CROSSDESK_CERT_HOSTS` | Optional comma-separated IPv4/IPv6/DNS SANs for auto-generated TLS certs (falls back to `COTURN_PUBLIC_HOST` and `EXTERNAL_IP`; unused when certs already exist) |
+| `CROSSDESK_SERVER_PORT` | Shared WSS / HTTPS port; Compose defaults to `9099` (dual-stack IPv4/IPv6 by default, falling back to IPv4 if IPv6 is unavailable) |
 | `COTURN_PORT` | STUN / TURN port; defaults to `3478` |
 | `MIN_PORT` / `MAX_PORT` | TURN media port range; defaults to `50000`–`60000` |
 | `COTURN_AUTH_SECRET` | Signing secret shared by signaling and Coturn; never enter it in clients |
@@ -44,7 +45,9 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-Optional `COTURN_PUBLIC_HOST` advertises a separate TURN hostname/IP; an empty value uses `EXTERNAL_IP`. `COTURN_CREDENTIAL_TTL_SECONDS` defaults to `3600` seconds, with a range of `60`–`86400`. `COTURN_LOG_LEVEL` defaults to `warning`, and `COTURN_MEMORY_LIMIT` to `512m`. See the [environment example](../.env.example) for all options.
+Optional `COTURN_PUBLIC_HOST` advertises a separate TURN hostname/IP; an empty value uses `EXTERNAL_IP`. For multi-address or IPv4/IPv6 dual-stack Coturn listening and relaying, set comma-separated `COTURN_LISTENING_IPS` and `COTURN_RELAY_IPS` (falling back to `INTERNAL_IP` when empty). `COTURN_CREDENTIAL_TTL_SECONDS` defaults to `3600` seconds, with a range of `60`–`86400`. `COTURN_LOG_LEVEL` defaults to `warning`, and `COTURN_MEMORY_LIMIT` to `512m`. See the [environment example](../.env.example) for all options.
+
+For **non-NAT deployments** (public IPv6, directly assigned public IP, or LAN/VPN), leave `EXTERNAL_IP` empty and set `COTURN_PUBLIC_HOST` (domain or IPv6) or mount existing TLS certificates. Behind a **dynamic IPv4 NAT**, RFC 5766 relay addresses require binary IPs rather than DNS names; use non-NAT public IPv6 (with a DNS AAAA record) or configure external static TURN endpoints via `CROSSDESK_ICE_SERVERS`.
 
 The signaling server issues temporary TURN usernames/passwords during client login and session negotiation. Keep server shared secrets out of clients and Web pages. Check client compatibility when upgrading the server.
 
@@ -72,7 +75,7 @@ All connection examples below use the Compose default, **9099**. If you change i
 
 ### TURN relay destinations
 
-The default configuration denies relay traffic to the three private IPv4 ranges (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), the link-local range `169.254.0.0/16`, and the Alibaba Cloud instance metadata address `100.100.100.200`. Clients on a LAN can still connect to TURN and reach public peers.
+The default configuration denies relay traffic to the three private IPv4 ranges (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), the link-local range `169.254.0.0/16`, the Alibaba Cloud instance metadata address `100.100.100.200`, and the corresponding IPv6 loopback (`::1`), ULA (`fc00::/7`), link-local (`fe80::/10`), and IPv4-mapped private ranges. Clients on a LAN can still connect to TURN and reach public peers.
 
 If TURN must reach a specific private device, add an entry such as `--allowed-peer-ip=192.168.50.20` to `services.coturn.command` in the deployment's `compose.yaml`. Substitute the device's address and keep the five deny rules. The explicit allow takes precedence over the matching denied range. Run `sudo docker compose config -q` to validate, then `sudo docker compose up -d --no-deps coturn` to apply. Recreating the container interrupts its active relay sessions.
 

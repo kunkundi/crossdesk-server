@@ -25,9 +25,10 @@ Release 附件中的 `env.example` 已固定对应镜像 tag。源码仓库中�
 | 配置 | 用途 / 默认值 |
 | --- | --- |
 | `CROSSDESK_IMAGE` | 使用与部署文件配套的固定发布 tag |
-| `EXTERNAL_IP` | 公网 IP，用于默认 TURN 地址与自动证书生成 |
-| `INTERNAL_IP` | Coturn 监听和中继使用的本机网卡 IP |
-| `CROSSDESK_SERVER_PORT` | WSS / HTTPS 共用端口，Compose 默认 `9099` |
+| `EXTERNAL_IP` | 可选，静态公网 IPv4（云主机 1:1 NAT 映射与默认回退地址）；无 NAT 直连、纯 IPv6 或内网部署可留空 |
+| `INTERNAL_IP` | 可选，Coturn 默认监听/中继的本机网卡 IP；留空时由 Coturn 自动检测宿主机接口 |
+| `CROSSDESK_CERT_HOSTS` | 可选，逗号分隔的自动证书 SAN 列表（支持 IPv4 / IPv6 / 域名）；留空时依次采用 `COTURN_PUBLIC_HOST` 与 `EXTERNAL_IP`，已有证书时忽略 |
+| `CROSSDESK_SERVER_PORT` | WSS / HTTPS 共用端口，Compose 默认 `9099`（默认 IPv4/IPv6 双栈监听，无 IPv6 时自动回退 IPv4） |
 | `COTURN_PORT` | STUN / TURN 端口，默认 `3478` |
 | `MIN_PORT` / `MAX_PORT` | TURN 媒体端口范围，默认 `50000`–`60000` |
 | `COTURN_AUTH_SECRET` | 信令服务与 Coturn 共享的签名密钥，不填入客户端 |
@@ -44,7 +45,9 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-可选项 `COTURN_PUBLIC_HOST` 用于向客户端公布独立的 TURN 域名 / IP，留空时使用 `EXTERNAL_IP`。`COTURN_CREDENTIAL_TTL_SECONDS` 默认 `3600` 秒，范围为 `60`–`86400`；`COTURN_LOG_LEVEL` 默认 `warning`，`COTURN_MEMORY_LIMIT` 默认 `512m`。完整参数见 [环境变量示例](../.env.example)。
+可选项 `COTURN_PUBLIC_HOST` 用于向客户端公布独立的 TURN 域名 / IP，留空时使用 `EXTERNAL_IP`。如需让 Coturn 同时监听或中继多个地址（含 IPv4/IPv6 双栈），可设置逗号分隔的 `COTURN_LISTENING_IPS` 与 `COTURN_RELAY_IPS`（留空回退 `INTERNAL_IP`）。`COTURN_CREDENTIAL_TTL_SECONDS` 默认 `3600` 秒，范围为 `60`–`86400`；`COTURN_LOG_LEVEL` 默认 `warning`，`COTURN_MEMORY_LIMIT` 默认 `512m`。完整参数见 [环境变量示例](../.env.example)。
+
+对于**无 NAT 直连（公网 IPv6、直接挂公网 IP 或纯内网）**部署，可留空 `EXTERNAL_IP` 并仅设置 `COTURN_PUBLIC_HOST`（域名或公网 IPv6）或挂载自有证书；若机器位于**动态变化的 IPv4 NAT 后**，由于 TURN 协议中继地址不能填写域名，建议优先使用无 NAT 的公网 IPv6（配合域名 AAAA 记录），或通过 `CROSSDESK_ICE_SERVERS` 接入外部固定 TURN 节点。
 
 客户端登录和会话协商时由信令服务签发临时 TURN 用户名、密码；不要在客户端或 Web 页面中配置服务器共享密钥。更新服务端时同时核对客户端的版本兼容性。
 
@@ -72,7 +75,7 @@ sudo python3 install-linux.py compose
 
 ### TURN 中继目的地址
 
-默认配置拒绝向三个 IPv4 私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地网段 `169.254.0.0/16` 和阿里云实例元数据地址 `100.100.100.200` 转发流量。局域网客户端仍可连接 TURN 服务并使用公网对端。
+默认配置拒绝向三个 IPv4 私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地网段 `169.254.0.0/16`、阿里云实例元数据地址 `100.100.100.200` 以及对应的 IPv6 回环（`::1`）、ULA（`fc00::/7`）、链路本地（`fe80::/10`）和 IPv4 映射私网段转发流量。局域网客户端仍可连接 TURN 服务并使用公网对端。
 
 如果确需通过 TURN 访问某台内网设备，在部署目录的 `compose.yaml` 中，向 `services.coturn.command` 添加一项，例如 `--allowed-peer-ip=192.168.50.20`。请替换为实际设备地址并保留五条拒绝规则。单个地址的允许规则优先于对应网段的拒绝规则。运行 `sudo docker compose config -q` 校验配置，再运行 `sudo docker compose up -d --no-deps coturn` 应用。重建会中断该实例上已有的中继会话。
 
