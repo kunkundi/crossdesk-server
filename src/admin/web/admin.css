@@ -417,7 +417,10 @@ tbody tr:last-child > td { border-bottom: 0; }
 .device-details .detail-grid strong { margin-top: 0; font-variant-numeric: tabular-nums; }
 .device-details .peer-list { white-space: pre-line; }
 @container (min-width: 1120px) {
-  .monitoring-grid { grid-template-columns: minmax(640px, 1.45fr) minmax(0, 1fr); gap: 16px; }
+  .monitoring-grid { grid-template-columns: minmax(640px, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+  /* Let the device panel size the row. Sessions fill the space between search and pagination. */
+  .sessions-panel { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .monitoring-grid .sessions-panel > .list-scroll { contain: size; max-height: none; overflow: auto; scrollbar-gutter: stable; }
 }
 @container (min-width: 861px) and (max-width: 1040px) {
   .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
