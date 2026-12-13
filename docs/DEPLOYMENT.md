@@ -46,7 +46,7 @@ openssl rand -hex 32
 
 可选项 `COTURN_PUBLIC_HOST` 用于向客户端公布独立的 TURN 域名 / IP，留空时使用 `EXTERNAL_IP`。`COTURN_CREDENTIAL_TTL_SECONDS` 默认 `3600` 秒，范围为 `60`–`86400`；`COTURN_LOG_LEVEL` 默认 `warning`，`COTURN_MEMORY_LIMIT` 默认 `512m`。完整参数见 [环境变量示例](../.env.example)。
 
-客户端登录和会话协商时由信令服务签发临时 TURN 用户名、密码；不要在客户端或 Web 页面中配置服务器共享密钥。更新服务端时同时核对客户端的版本兼容性。
+信令服务为原生客户端签发临时 TURN 凭据。Web 会话仅由被控桌面端申请中继。共享密钥仅保存在信令服务和 Coturn 上。
 
 ### 3. 放通端口并启动
 
@@ -92,7 +92,9 @@ CROSSDESK_ICE_SERVERS='[{"urls":["stun:203.0.113.10:3478"]},{"urls":["turn:203.0
 
 当前解析器支持 `stun:` 和 `turn:`，TURN 可选择 UDP / TCP，STUN URL 不接受 `transport` 参数；原生 ICE 路径暂不支持 `turns:`。配置最多 16 个条目、合计 32 个 URL，STUN / TURN 各最多 8 个不同节点；非法配置会阻止启动。校验规则见 [配置签发实现](../src/ice_server_config_issuer.cpp)。
 
-上报 `ice_config_version: 1` 的客户端接收带有效期的完整会话配置，替代本地 ICE 列表；服务端同时保留旧临时 TURN 凭据以兼容相应旧客户端。备用 STUN / TURN 也应在这里配置，让原生端和 Web 使用相同节点。修改 `.env` 后重新创建信令容器；改地址不会迁移已建立的媒体路径。
+上报 `ice_config_version: 1` 的客户端接收带有效期的会话配置，替代本地 ICE 列表。原生端保留旧版 TURN 凭据兼容路径。备用节点也在这里配置。修改 `.env` 后重新创建信令容器，改地址不会迁移已建立的媒体路径。
+
+Web 控制端（`web-*`）登录和刷新时均无法领取 TURN 凭据。会话配置仅下发 STUN 地址，混合组保留其中的 STUN 项。被控桌面端仍接收完整配置。浏览器需要通过 UDP 访问被控端的中继地址和端口，即使被控端使用 TURN/TCP 也是如此。
 
 <a id="clients"></a>
 

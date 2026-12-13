@@ -13,8 +13,12 @@ inline bool IsTemporaryControllerRegistration(const std::string& id) {
   return id == "web" || id == "cli";
 }
 
+inline bool IsWebControllerId(const std::string& id) {
+  return id.rfind("web-", 0) == 0;
+}
+
 inline bool IsTemporaryControllerId(const std::string& id) {
-  return id.rfind("web-", 0) == 0 || id.rfind("cli-", 0) == 0;
+  return IsWebControllerId(id) || id.rfind("cli-", 0) == 0;
 }
 
 #endif

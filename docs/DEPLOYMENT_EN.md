@@ -46,7 +46,7 @@ openssl rand -hex 32
 
 Optional `COTURN_PUBLIC_HOST` advertises a separate TURN hostname/IP; an empty value uses `EXTERNAL_IP`. `COTURN_CREDENTIAL_TTL_SECONDS` defaults to `3600` seconds, with a range of `60`–`86400`. `COTURN_LOG_LEVEL` defaults to `warning`, and `COTURN_MEMORY_LIMIT` to `512m`. See the [environment example](../.env.example) for all options.
 
-The signaling server issues temporary TURN usernames/passwords during client login and session negotiation. Keep server shared secrets out of clients and Web pages. Check client compatibility when upgrading the server.
+The signaling server issues temporary TURN credentials to native clients. In Web sessions only the desktop host allocates a relay. Keep shared secrets on the signaling server and Coturn.
 
 ### 3. Open ports and start
 
@@ -92,7 +92,9 @@ Replace the documentation IP with your own endpoint. A TURN entry uses `COTURN_A
 
 The current parser accepts `stun:` and `turn:` URLs. TURN supports UDP / TCP; STUN URLs do not accept a `transport` parameter. `turns:` is not supported by the current native ICE path. It allows up to 16 entries, 32 URLs overall, and 8 distinct endpoints of each STUN / TURN kind. Invalid configuration prevents startup. See [the configuration issuer](../src/ice_server_config_issuer.cpp) for validation rules.
 
-Clients advertising `ice_config_version: 1` receive a complete, expiring session configuration; its endpoints replace their local ICE list. The server also provides legacy temporary TURN credentials for compatible older clients. Configure backup STUN / TURN servers here so native and Web clients receive the same list. Recreate the signaling container after changing `.env`; changing endpoints does not migrate an already established media path.
+Clients advertising `ice_config_version: 1` receive an expiring session configuration that replaces their local ICE list. Older native clients can still receive legacy TURN credentials. Configure backup endpoints here too. Recreate the signaling container after changing `.env`. Existing media paths stay in place.
+
+Web controllers (`web-*`) receive no TURN credentials at login or refresh. Their session configuration contains only STUN URLs, including those from mixed groups. The desktop host receives the full configuration. The browser needs UDP access to the host's relay address and port even when the host uses TURN/TCP.
 
 <a id="clients"></a>
 

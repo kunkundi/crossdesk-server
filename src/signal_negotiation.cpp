@@ -132,7 +132,8 @@ bool SignalNegotiation::IsAuthorizedPeerSignal(
 
 bool SignalNegotiation::AddTurnCredentials(json& message,
                                            const std::string& user_id) const {
-  if (user_id.empty()) return false;
+  // Covers legacy login replies, explicit refresh and the TURN-only issuer.
+  if (user_id.empty() || IsWebControllerId(user_id)) return false;
   if (ice_config_issuer_) {
     auto config = ice_config_issuer_->Issue(user_id);
     if (!config.contains("turn")) return false;
@@ -1255,6 +1256,9 @@ bool SignalNegotiation::turn_credentials(websocketpp::connection_hdl hdl,
   if (user_id.empty()) {
     message["status"] = "fail";
     message["reason"] = "Not authenticated";
+  } else if (IsWebControllerId(user_id)) {
+    message["status"] = "fail";
+    message["reason"] = "Web controllers use the host's relay";
   } else if (AddTurnCredentials(message, user_id)) {
     message["status"] = "success";
   } else {

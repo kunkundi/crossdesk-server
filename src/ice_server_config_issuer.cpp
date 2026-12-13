@@ -1,5 +1,7 @@
 #include "ice_server_config_issuer.h"
 
+#include "controller_identity.h"
+
 #include <openssl/rand.h>
 
 #include <algorithm>
@@ -136,7 +138,19 @@ nlohmann::json IceServerConfigIssuer::Issue(
               {"id", id},
               {"expires_at", now + ttl_seconds_},
               {"servers", json::array()}};
+  const bool stun_only = IsWebControllerId(recipient);
   for (const auto& server : servers_) {
+    // The host gathers relay candidates for Web sessions. A single group
+    // may contain both STUN and TURN URLs, so keep its STUN entries.
+    if (stun_only && server.credentials) {
+      auto urls = json::array();
+      for (const auto& url : server.urls) {
+        if (url.get_ref<const std::string&>().rfind("stun:", 0) == 0)
+          urls.push_back(url);
+      }
+      if (!urls.empty()) ice["servers"].push_back({{"urls", std::move(urls)}});
+      continue;
+    }
     json entry = {{"urls", server.urls}};
     if (server.credentials) {
       const auto credentials =
