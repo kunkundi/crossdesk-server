@@ -67,6 +67,13 @@ class SignalServer {
                std::string login_rejection = {}, websocketpp::connection_hdl guest = {});
   void OnMessage(websocketpp::connection_hdl hdl, server::message_ptr msg);
 
+  using Tcp = websocketpp::lib::asio::ip::tcp;
+  static std::unique_ptr<Tcp::acceptor> OpenListener(
+      server& endpoint, const Tcp::endpoint& address, int backlog,
+      bool dual_stack = false);
+  static std::unique_ptr<Tcp::acceptor> OpenDefaultListener(
+      server& endpoint, uint16_t port, int backlog);
+
  private:
   using Clock = std::chrono::steady_clock;
   struct ConnectionState {
@@ -96,7 +103,6 @@ class SignalServer {
     bool credential_pending = false;
     std::deque<json> deferred_messages;
   };
-  using Tcp = websocketpp::lib::asio::ip::tcp;
   using Hdl = websocketpp::connection_hdl;
   static constexpr size_t kAdminConnections = 16;
   struct AdminListener {
@@ -114,8 +120,6 @@ class SignalServer {
     std::mutex snapshot_mutex;
     AdminConnectionCapacity capacity;
   };
-  static std::unique_ptr<Tcp::acceptor> OpenListener(
-      server& endpoint, const Tcp::endpoint& address, int backlog);
   void PrepareAdminListener();
   void StartAdminListener();
   void AcceptAdmin();

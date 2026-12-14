@@ -12,13 +12,6 @@ is_uint() {
   [[ "$1" =~ ^[0-9]+$ ]]
 }
 
-# check environment variables
-if [ -z "$EXTERNAL_IP" ]; then
-  echo "Error: EXTERNAL_IP must be set."
-  echo "Set EXTERNAL_IP in .env before starting the Compose stack."
-  exit 1
-fi
-
 for port_name in CROSSDESK_SERVER_PORT; do
   port_value="${!port_name}"
   if ! is_uint "$port_value" || [ "$port_value" -lt 1 ] || [ "$port_value" -gt 65535 ]; then
@@ -47,17 +40,31 @@ chown 65534:65534 "$LOG_DIR/coturn"
 chmod 750 "$LOG_DIR/coturn"
 
 if [ ! -f "$CERT_KEY" ] || [ ! -f "$CERT_BUNDLE" ]; then
-  echo "Certificate files not found, generating certificates..."
-  
-  # Run generate_certs.sh with EXTERNAL_IP and output directory
-  bash /docker/generate_certs.sh "$EXTERNAL_IP" "$CERT_DIR"
-  
+  CERT_HOSTS="$CROSSDESK_CERT_HOSTS"
+  if [ -z "$CERT_HOSTS" ]; then
+    for candidate in "$COTURN_PUBLIC_HOST" "$EXTERNAL_IP"; do
+      if [ -n "$candidate" ]; then
+        CERT_HOSTS="${CERT_HOSTS:+${CERT_HOSTS},}${candidate}"
+      fi
+    done
+  fi
+  if [ -z "$CERT_HOSTS" ]; then
+    echo "Error: No TLS certificates found in $CERT_DIR."
+    echo "Mount existing certificates or set CROSSDESK_CERT_HOSTS, COTURN_PUBLIC_HOST, or EXTERNAL_IP."
+    exit 1
+  fi
+
+  echo "Certificate files not found, generating certificates for: $CERT_HOSTS"
+
+  # Run generate_certs.sh with resolved hosts (IPv4, IPv6, or DNS) and output directory
+  bash /docker/generate_certs.sh "$CERT_HOSTS" "$CERT_DIR"
+
   # Verify certificates were generated
   if [ ! -f "$CERT_KEY" ] || [ ! -f "$CERT_BUNDLE" ] || [ ! -f "$CERT_ROOT" ]; then
     echo "Error: Failed to generate certificate files"
     exit 1
   fi
-  
+
   echo "Certificates generated successfully"
 else
   echo "Certificate files found, skipping generation"

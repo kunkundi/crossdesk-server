@@ -14,7 +14,8 @@ services:
         hard: ${CROSSDESK_NOFILE:-32768}
     environment:
       CROSSDESK_UPDATE_DIR: /run/crossdesk-update
-      EXTERNAL_IP: "${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
+      EXTERNAL_IP: "${EXTERNAL_IP:-}"
+      CROSSDESK_CERT_HOSTS: "${CROSSDESK_CERT_HOSTS:-}"
       CROSSDESK_MAX_CONNECTIONS: "${CROSSDESK_MAX_CONNECTIONS:-8192}"
       CROSSDESK_MAX_HANDSHAKES: "${CROSSDESK_MAX_HANDSHAKES:-128}"
       CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY: "${CROSSDESK_HANDSHAKE_SOURCE_CONCURRENCY:-16}"
@@ -68,10 +69,47 @@ services:
     restart: unless-stopped
     user: "0:0"
     # The image entrypoint expands arguments through `eval echo`; that turns the
-    # required short option `-n` into an empty argument (`echo -n`). Execute
-    # turnserver directly so the command array is passed through unchanged.
+    # required short option `-n` into an empty argument (`echo -n`). Use a minimal
+    # POSIX shell wrapper to append optional listener/relay/NAT flags cleanly and
+    # exec turnserver with the remaining command array unchanged.
+    environment:
+      EXTERNAL_IP: "${EXTERNAL_IP:-}"
+      INTERNAL_IP: "${INTERNAL_IP:-}"
+      COTURN_LISTENING_IPS: "${COTURN_LISTENING_IPS:-}"
+      COTURN_RELAY_IPS: "${COTURN_RELAY_IPS:-}"
     entrypoint:
-      - turnserver
+      - /bin/sh
+      - -ec
+      - |
+        listening="$${COTURN_LISTENING_IPS:-$${INTERNAL_IP:-}}"
+        relay="$${COTURN_RELAY_IPS:-$${INTERNAL_IP:-}}"
+        old_ifs="$$IFS"
+        IFS=','
+        for raw in $$listening; do
+          item="$$(printf '%s' "$$raw" | tr -d '[:space:][]')"
+          [ -n "$$item" ] && set -- "$$@" "--listening-ip=$$item"
+        done
+        for raw in $$relay; do
+          item="$$(printf '%s' "$$raw" | tr -d '[:space:][]')"
+          [ -n "$$item" ] && set -- "$$@" "--relay-ip=$$item"
+        done
+        IFS="$$old_ifs"
+        ext="$$(printf '%s' "$${EXTERNAL_IP:-}" | tr -d '[:space:][]')"
+        internal="$$(printf '%s' "$${INTERNAL_IP:-}" | tr -d '[:space:][]')"
+        if [ -n "$$ext" ]; then
+          case "$$ext" in
+            */*) set -- "$$@" "--external-ip=$$ext" ;;
+            *)
+              if [ -n "$$internal" ]; then
+                set -- "$$@" "--external-ip=$$ext/$$internal"
+              else
+                set -- "$$@" "--external-ip=$$ext"
+              fi
+              ;;
+          esac
+        fi
+        exec turnserver "$$@"
+      - --
     depends_on:
       crossdesk-server:
         condition: service_healthy
@@ -81,9 +119,6 @@ services:
     command:
       - -n
       - "--listening-port=${COTURN_PORT:-3478}"
-      - "--listening-ip=${INTERNAL_IP:?Set INTERNAL_IP in .env}"
-      - "--relay-ip=${INTERNAL_IP:?Set INTERNAL_IP in .env}"
-      - "--external-ip=${EXTERNAL_IP:?Set EXTERNAL_IP in .env}/${INTERNAL_IP:?Set INTERNAL_IP in .env}"
       - "--min-port=${MIN_PORT:-50000}"
       - "--max-port=${MAX_PORT:-60000}"
       - --fingerprint
@@ -100,12 +135,21 @@ services:
       - --new-log-timestamp
       - --cli=false
       - --no-multicast-peers
-      # Relay destinations: RFC 1918, IPv4 link-local, and Alibaba Cloud instance metadata.
+      # Relay destinations: IPv4 RFC 1918 / link-local / Alibaba metadata, and
+      # IPv6 loopback / ULA / link-local / IPv4-mapped private ranges.
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --denied-peer-ip=100.100.100.200
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=::ffff:0a00:0000-::ffff:0aff:ffff
+      - --denied-peer-ip=::ffff:ac10:0000-::ffff:ac1f:ffff
+      - --denied-peer-ip=::ffff:c0a8:0000-::ffff:c0a8:ffff
+      - --denied-peer-ip=::ffff:a9fe:0000-::ffff:a9fe:ffff
+      - --denied-peer-ip=::ffff:6464:64c8
       - --proc-user=nobody
       - --proc-group=nogroup
     mem_limit: "${COTURN_MEMORY_LIMIT:-512m}"

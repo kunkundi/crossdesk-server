@@ -4,15 +4,20 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 
 #include "log.h"
 
 namespace net = websocketpp::lib::asio;
 
 std::unique_ptr<SignalServer::Tcp::acceptor> SignalServer::OpenListener(
-    server& endpoint, const Tcp::endpoint& address, int backlog) {
+    server& endpoint, const Tcp::endpoint& address, int backlog,
+    bool dual_stack) {
   auto acceptor = std::make_unique<Tcp::acceptor>(endpoint.get_io_service());
   acceptor->open(address.protocol());
+  if (address.protocol() == Tcp::v6() && dual_stack) {
+    acceptor->set_option(net::ip::v6_only(false));
+  }
 #ifdef _WIN32
   const BOOL exclusive = TRUE;
   if (setsockopt(acceptor->native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
@@ -26,6 +31,31 @@ std::unique_ptr<SignalServer::Tcp::acceptor> SignalServer::OpenListener(
   acceptor->bind(address);
   acceptor->listen(backlog);
   return acceptor;
+}
+
+std::unique_ptr<SignalServer::Tcp::acceptor> SignalServer::OpenDefaultListener(
+    server& endpoint, uint16_t port, int backlog) {
+  try {
+    return OpenListener(endpoint, Tcp::endpoint(Tcp::v6(), port), backlog,
+                        true);
+  } catch (const std::system_error& error) {
+    const auto code = error.code();
+    const bool ipv6_unavailable =
+        code == net::error::address_family_not_supported ||
+        code == net::error::no_protocol_option ||
+        code == net::error::operation_not_supported ||
+        code == std::errc::address_family_not_supported ||
+        code == std::errc::protocol_not_supported ||
+        code == std::errc::address_not_available ||
+        code == std::errc::no_protocol_option ||
+        code == std::errc::operation_not_supported;
+    if (!ipv6_unavailable) throw;
+    LOG_WARN(
+        "IPv6 dual-stack listener unavailable ({}); falling back to IPv4 "
+        "0.0.0.0:{}",
+        error.what(), port);
+    return OpenListener(endpoint, Tcp::endpoint(Tcp::v4(), port), backlog);
+  }
 }
 
 void SignalServer::PrepareAdminListener() {
@@ -58,8 +88,10 @@ void SignalServer::PrepareAdminListener() {
   endpoint.set_validate_handler([](Hdl) { return false; });  // HTTPS only.
   endpoint.set_http_handler([this](Hdl hdl) { OnAdminHttp(hdl); });
   try {
-    listener.acceptor =
-        OpenListener(endpoint, Tcp::endpoint(address, port), kAdminConnections);
+    const bool dual_stack =
+        address.is_v6() && address.to_v6().is_unspecified();
+    listener.acceptor = OpenListener(endpoint, Tcp::endpoint(address, port),
+                                     kAdminConnections, dual_stack);
   } catch (const std::system_error& error) {
     throw std::system_error(
         error.code(),
@@ -146,7 +178,15 @@ void SignalServer::OnAdminHttp(Hdl hdl) {
   }
   net::error_code ec;
   const auto peer = con->get_raw_socket().remote_endpoint(ec);
-  auto request = HttpRequest(con, ec ? "unknown" : peer.address().to_string());
+  std::string source = "unknown";
+  if (!ec) {
+    auto address = peer.address();
+    if (address.is_v6() && address.to_v6().is_v4_mapped()) {
+      address = net::ip::make_address_v4(net::ip::v4_mapped, address.to_v6());
+    }
+    source = address.to_string();
+  }
+  auto request = HttpRequest(con, std::move(source));
   {
     std::lock_guard<std::mutex> lock(listener.snapshot_mutex);
     request.capacity = listener.capacity;

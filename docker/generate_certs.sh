@@ -3,14 +3,109 @@ set -e
 
 # 检查参数
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "Usage: $0 <SERVER_IP> [OUTPUT_DIR]"
-    echo "  SERVER_IP: IP address for the certificate"
+    echo "Usage: $0 <SERVER_HOST[,HOST2,...]> [OUTPUT_DIR]"
+    echo "  SERVER_HOST: IPv4, IPv6, or DNS hostname (comma-separated for multi-SAN)"
     echo "  OUTPUT_DIR: Directory to save certificates (default: current directory)"
     exit 1
 fi
 
-SERVER_IP="$1"
+RAW_HOSTS="$1"
 OUTPUT_DIR="${2:-$(pwd)}"
+
+is_ipv4() {
+    local ip="$1"
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    local IFS='.'
+    local -a octets
+    read -r -a octets <<< "$ip"
+    [ "${#octets[@]}" -eq 4 ] || return 1
+    local o
+    for o in "${octets[@]}"; do
+        if [[ "$o" =~ ^0[0-9]+$ ]] || [ "$o" -gt 255 ]; then
+            return 1
+        fi
+    done
+    return 0
+}
+
+is_ipv6() {
+    local ip="$1"
+    [[ "$ip" == *:* ]] || return 1
+    [[ "$ip" =~ ^[0-9A-Fa-f:.]+$ ]] || return 1
+    [[ "$ip" != *:::* ]] || return 1
+    # Reject single leading/trailing colon (e.g. :1 or 1:), allow ::
+    if [[ "$ip" == :* && "$ip" != ::* ]]; then
+        return 1
+    fi
+    if [[ "$ip" == *: && "$ip" != *:: ]]; then
+        return 1
+    fi
+    return 0
+}
+
+is_dns_name() {
+    local name="$1"
+    [ "${#name}" -ge 1 ] && [ "${#name}" -le 253 ] || return 1
+    # Allow optional wildcard prefix "*.example.com"
+    if [[ "$name" == \*.* ]]; then
+        name="${name#*.}"
+        [[ "$name" == *.* ]] || return 1
+    fi
+    [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]] || return 1
+    # Reject all-numeric last label (prevents misclassifying malformed IPv4 as DNS)
+    local tld="${name##*.}"
+    [[ ! "$tld" =~ ^[0-9]+$ ]] || return 1
+    return 0
+}
+
+SAN_LIST=""
+PRIMARY_CN=""
+SEEN_SAN=","
+if [[ "$RAW_HOSTS" == *, ]]; then
+    echo "Error: Empty host entry in '$RAW_HOSTS'." >&2
+    exit 1
+fi
+IFS=',' read -r -a HOST_ITEMS <<< "$RAW_HOSTS"
+for raw in "${HOST_ITEMS[@]}"; do
+    # Strip surrounding whitespace and optional IPv6 brackets
+    host="${raw#"${raw%%[![:space:]]*}"}"
+    host="${host%"${host##*[![:space:]]}"}"
+    if [[ "$host" == \[*\] ]]; then
+        host="${host#\[}"
+        host="${host%\]}"
+    fi
+    if [ -z "$host" ]; then
+        echo "Error: Empty host entry in '$RAW_HOSTS'." >&2
+        exit 1
+    fi
+
+    san_entry=""
+    if is_ipv4 "$host" || is_ipv6 "$host"; then
+        san_entry="IP:$host"
+    elif is_dns_name "$host"; then
+        san_entry="DNS:$host"
+    else
+        echo "Error: Invalid IP address or DNS hostname '$host'." >&2
+        exit 1
+    fi
+
+    # Keep room for the " Root CA" suffix inside the 64-byte X.509 CN limit.
+    if [ -z "$PRIMARY_CN" ] && [ "${#host}" -le 56 ]; then
+        PRIMARY_CN="$host"
+    fi
+    if [[ "$SEEN_SAN" != *",$san_entry,"* ]]; then
+        SEEN_SAN="${SEEN_SAN}${san_entry},"
+        SAN_LIST="${SAN_LIST:+${SAN_LIST},}${san_entry}"
+    fi
+done
+
+if [ -z "$SAN_LIST" ]; then
+    echo "Error: At least one valid IP address or DNS hostname is required." >&2
+    exit 1
+fi
+if [ -z "$PRIMARY_CN" ]; then
+    PRIMARY_CN="CrossDesk Server"
+fi
 
 # 确保输出目录存在
 mkdir -p "$OUTPUT_DIR"
@@ -33,7 +128,7 @@ FULLCHAIN_CERT="$OUTPUT_DIR/api.crossdesk.cn_fullchain.crt"
 SAN_CONF="$OUTPUT_DIR/san.cnf"
 
 # 证书主题
-SUBJ="/C=CN/ST=Zhejiang/L=Hangzhou/O=CrossDesk/OU=CrossDesk/CN=$SERVER_IP"
+SUBJ="/C=CN/ST=Zhejiang/L=Hangzhou/O=CrossDesk/OU=CrossDesk/CN=$PRIMARY_CN"
 
 # 1. 生成根证书
 echo "Generating root private key..."
@@ -66,7 +161,7 @@ ST = Zhejiang
 L = Hangzhou
 O = CrossDesk
 OU = CrossDesk
-CN = $SERVER_IP
+CN = $PRIMARY_CN
 
 [ req_ext ]
 basicConstraints = critical,CA:FALSE
@@ -74,11 +169,11 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid:always
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = IP:$SERVER_IP
+subjectAltName = $SAN_LIST
 EOL
 
 # 5. 用根证书签发服务器证书（包含 SAN）
-echo "Signing server certificate with root certificate..."
+echo "Signing server certificate with root certificate (SAN: $SAN_LIST)..."
 openssl x509 -req -in "$SERVER_CSR" -CA "$ROOT_CERT" -CAkey "$ROOT_KEY" -CAcreateserial \
   -out "$SERVER_CERT" -days 825 -sha256 -extfile "$SAN_CONF" -extensions req_ext
 
@@ -91,6 +186,7 @@ cp "$FULLCHAIN_CERT" "$SERVER_CERT"
 rm -f "$ROOT_CERT.srl" "$SAN_CONF" "$ROOT_KEY" "$SERVER_CSR" "$FULLCHAIN_CERT"
 
 echo "Generation complete. Certificates saved to: $OUTPUT_DIR"
+echo "  SAN: $SAN_LIST"
 echo "  Client root certificate: $ROOT_CERT"
 echo "  Server private key: $SERVER_KEY"
 echo "  Server certificate: $SERVER_CERT"

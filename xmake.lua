@@ -139,6 +139,13 @@ target("turn_credentials_test")
     add_files("tests/turn_credentials_test.cpp")
     add_includedirs("src")
 
+target("dual_stack_listener_test")
+    set_kind("binary")
+    set_default(false)
+    add_deps("server")
+    add_files("tests/dual_stack_listener_test.cpp")
+    add_includedirs("src", "src/log", "src/device_db_manager")
+
 target("admin_auth_test")
     set_kind("binary")
     set_default(false)
