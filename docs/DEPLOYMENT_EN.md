@@ -1,6 +1,6 @@
 # Deployment and build guide
 
-[Project overview](../README_EN.md) · [中文](DEPLOYMENT.md)
+[Project overview](../README_EN.md) · [AI deployment guide](AI_DEPLOYMENT_EN.md) · [中文](DEPLOYMENT.md)
 
 [Windows x64](WINDOWS_EN.md) · [Linux without Docker](NATIVE_EN.md) · [Run with Docker Compose](#run-services) · [ICE endpoints](#ice) · [Certificates and clients](#clients) · [Status API](#stats) · [Build](#build)
 

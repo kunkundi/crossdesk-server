@@ -9,7 +9,15 @@
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[选择部署方式](#deployment) · [Docker Compose 快速部署](#运行服务) · [连接客户端](#clients) · [管理后台与升级](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
+[用 AI 部署](#ai-deployment) · [选择部署方式](#deployment) · [Docker Compose 快速部署](#运行服务) · [连接客户端](#clients) · [管理后台与升级](#admin) · [状态接口](#stats) · [维护与排查](#operations) · [源码构建](#build)
+
+<a id="ai-deployment"></a>
+
+## 用 AI 部署
+
+如果 AI 能读取本仓库，直接复制下面的提示词，替换方括号里的内容。否则，请把 [AI 部署手册](docs/AI_DEPLOYMENT.md) 作为附件或用 Raw 链接一起发给 AI。密码和私钥留在服务器上。
+
+> 请按 `docs/AI_DEPLOYMENT.md` 在 [服务器名称或 SSH 别名] 部署 CrossDesk Server，客户端使用 [公网 IP 或域名] 连接。先检查已有服务和数据。全新安装优先用官方稳定版 Docker Compose，默认关闭管理后台。只问缺少且无法自动确认的信息。完成后给我客户端设置、证书信任步骤和各项验证结果，标明未验证的部分。
 
 ## 组件与能力
 

@@ -1,6 +1,6 @@
 # 部署与构建指南
 
-[返回项目首页](../README.md) · [English](DEPLOYMENT_EN.md)
+[返回项目首页](../README.md) · [AI 部署手册](AI_DEPLOYMENT.md) · [English](DEPLOYMENT_EN.md)
 
 [Windows x64](WINDOWS.md) · [Linux 无 Docker 部署](NATIVE.md) · [Docker Compose 部署](#运行服务) · [ICE 节点](#ice) · [证书与客户端](#clients) · [状态接口](#stats) · [源码构建](#build)
 

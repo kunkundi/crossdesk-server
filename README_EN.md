@@ -9,7 +9,15 @@ CrossDesk Server provides device registration, presence, remote-session signalin
 [![Docker Pulls](https://img.shields.io/docker/pulls/crossdesk/crossdesk-server)](https://hub.docker.com/r/crossdesk/crossdesk-server)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
 
-[Deployment options](#deployment) · [Docker Compose quick start](#run-services) · [Client setup](#clients) · [Admin dashboard and updates](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+[Deploy with AI](#ai-deployment) · [Deployment options](#deployment) · [Docker Compose quick start](#run-services) · [Client setup](#clients) · [Admin dashboard and updates](#admin) · [Status API](#stats) · [Maintenance](#operations) · [Build](#build)
+
+<a id="ai-deployment"></a>
+
+## Deploy with AI
+
+If your AI assistant can read this repository, copy the prompt below and replace the bracketed values. Otherwise, include the [AI deployment guide](docs/AI_DEPLOYMENT_EN.md) as a file or a raw link. Keep passwords and private keys on the server.
+
+> Follow `docs/AI_DEPLOYMENT_EN.md` to deploy CrossDesk Server on [server name or SSH alias]. Clients will connect to [public IP or domain]. Check for existing services and data first. For a fresh install, prefer the official stable Docker Compose release and leave the dashboard disabled. Ask only for information you cannot determine. Give me the client settings, certificate trust steps and verification results, including anything you could not test.
 
 ## Components and capabilities
 
