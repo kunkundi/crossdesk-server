@@ -50,6 +50,8 @@ Open **Server resources** to see host and process CPU (100% per core for the pro
 
 Open **Settings → Change connection limit** to apply a new admission limit immediately and persist it in SQLite. Existing deployments initially use `CROSSDESK_MAX_CONNECTIONS`. **Use startup default** clears the override. The console reads back the effective limit from the running server and identifies its source as a saved override, a valid environment variable, or the built-in default when the variable is absent or invalid. It also indicates when the process file descriptor budget caps the limit. Lowering the limit preserves existing connections and pauses new admissions until usage falls below the new limit.
 
+**Maximum allowed** tracks the process file descriptor soft limit. Click **Refresh** or enable auto-refresh to update the displayed capacity and input range without losing unsaved input. If the maximum falls to zero, admissions pause and the configured value stays intact. Once capacity returns, the lower of the configured value and the current maximum applies.
+
 If a full shared listener prevents dashboard access, use SSH and the host's SQLite CLI against the **live, mounted database**. Replace the path and example value with the actual database and desired limit (1–65536, or 0 to restore the environment default). The maintenance loop picks up the change, normally within about five seconds, and applies the file descriptor ceiling.
 
 ```sh

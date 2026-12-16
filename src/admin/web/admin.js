@@ -149,7 +149,7 @@
       'Signing in…': '正在登录…',
       'A live view of your clients and remote connections.': '实时掌握客户端在线状态与远程连接情况。',
       'Settings': '设置',
-      'Refresh preferences apply to Overview and Server resources in this browser.': '设置保存在当前浏览器，同时用于运行概览和服务器资源页。',
+      'Refresh preferences apply to Overview, Server resources and connection limits in this browser.': '设置保存在当前浏览器，适用于运行概览、服务器资源和信令连接上限。',
       'Auto-refresh': '自动刷新',
       'Refresh interval': '刷新间隔',
       'Manual refresh': '手动刷新',
@@ -411,7 +411,13 @@
     let listRefreshSerial = 0;
     let listRefreshInFlight = false;
     let listRefreshPending = false;
-    const refreshPage = {overview: refreshLists, resources: refreshResources}[currentPage];
+    const refreshPage = {
+      overview: refreshLists,
+      resources: refreshResources,
+      settings: () => {
+        if (!document.getElementById('settings-access').hidden) refreshResources();
+      }
+    }[currentPage];
     const refreshStorageKey = 'crossdesk-admin-refresh';
     const autoRefreshInput = document.getElementById('settings-auto-refresh');
     const refreshIntervalSelect = document.getElementById('settings-refresh-interval');
@@ -1120,7 +1126,10 @@
     let currentResources = null;
     let savingCapacity = false;
     let resourceRefreshSerial = 0;
-    const resourceRefreshButton = document.getElementById('resource-refresh');
+    const resourceRefreshButton = document.getElementById(
+      currentPage === 'settings' ? 'capacity-refresh' : 'resource-refresh');
+    const capacityLoadError = 'Unable to load the connection limit. Reload this page to retry.';
+    const capacityRangeError = 'Enter a whole number from 1 to {ceiling}.';
 
     async function readServerSnapshot() {
       const path = currentPage === 'settings' ? '/api/admin/capacity' : '/api/admin/resources';
@@ -1140,11 +1149,13 @@
         const data = await readServerSnapshot();
         if (!data || serial !== resourceRefreshSerial) return false;
         renderResources(data);
+        if (document.getElementById('dashboard-error').dataset.i18n === capacityLoadError)
+          setMessage('dashboard-error', '');
         setMessage('resource-error', '');
         return true;
       } catch (_) {
         if (serial === resourceRefreshSerial) {
-          if (currentPage === 'settings') setMessage('dashboard-error', 'Unable to load the connection limit. Reload this page to retry.');
+          if (currentPage === 'settings') setMessage('dashboard-error', capacityLoadError);
           else setMessage('resource-error', 'Connection error');
         }
         return false;
@@ -1155,14 +1166,22 @@
 
     resourceRefreshButton.addEventListener('click', refreshResources);
 
+    function updateCapacityControls() {
+      const disabled = savingCapacity || !currentResources?.limit_ceiling;
+      for (const control of document.getElementById('capacity-form').elements)
+        control.disabled = disabled;
+      document.getElementById('capacity-default').disabled = disabled || !currentResources?.limit_overridden;
+    }
+
     function renderResources(data) {
       currentResources = data;
       const display = (id, text) => { document.getElementById('resource-' + id).textContent = text; };
       const number = (value, digits = 0) => Number.isFinite(value)
         ? value.toLocaleString(locale(), {maximumFractionDigits: digits}) : '—';
       if (currentPage === 'settings') {
-        document.getElementById('capacity-settings').hidden = !data?.limit_ceiling;
-        if (data?.limit_ceiling) {
+        const available = Number.isInteger(data?.limit_ceiling);
+        document.getElementById('capacity-settings').hidden = !available;
+        if (available) {
           document.getElementById('capacity-effective').textContent = number(data.connection_limit);
           const sources = {override: 'Admin override', environment: 'Environment variable', builtin: 'Built-in default'};
           document.getElementById('capacity-source').textContent = t(sources[data.limit_source] || '—');
@@ -1173,9 +1192,12 @@
           if (capped) setMessage('capacity-fd-limit', 'The configured limit of {configured} is capped by the file descriptor budget.',
             {configured: number(data.configured_limit)});
           const input = document.getElementById('capacity-input');
+          if (input.max !== String(data.limit_ceiling) &&
+              document.getElementById('capacity-status').dataset.i18n === capacityRangeError)
+            setMessage('capacity-status', '');
           input.max = data.limit_ceiling;
           input.placeholder = data.configured_limit;
-          document.getElementById('capacity-default').disabled = savingCapacity || !data.limit_overridden;
+          updateCapacityControls();
         }
         return;
       }
@@ -1209,13 +1231,16 @@
       savingCapacity = true;
       const serial = ++resourceRefreshSerial;
       const form = document.getElementById('capacity-form');
-      for (const control of form.elements) control.disabled = true;
+      resourceRefreshButton.disabled = true;
+      updateCapacityControls();
       setMessage('capacity-status', '');
       let saved = false;
       try {
         const latest = await readServerSnapshot();
         if (!latest || serial !== resourceRefreshSerial) return;
         renderResources(latest);
+        if (!latest.limit_ceiling) return;
+        if (limit !== null && limit > latest.limit_ceiling) throw new Error('invalid_capacity');
         const next = Math.min(limit ?? latest.environment_limit, latest.limit_ceiling);
         if (next < latest.connections && next < latest.connection_limit &&
             !confirm(t('Lower the limit below the current connection count? Existing connections will stay online. New connections will wait.'))) return;
@@ -1246,12 +1271,12 @@
           return;
         }
         setMessage('capacity-status', error.message === 'invalid_capacity'
-          ? 'Enter a whole number from 1 to {ceiling}.' : 'Unable to save the limit. Refresh and retry.',
+          ? capacityRangeError : 'Unable to save the limit. Refresh and retry.',
           {ceiling: currentResources?.limit_ceiling ?? '—'});
       } finally {
         savingCapacity = false;
-        for (const control of form.elements) control.disabled = false;
-        document.getElementById('capacity-default').disabled = !currentResources?.limit_overridden;
+        resourceRefreshButton.disabled = false;
+        updateCapacityControls();
       }
     }
 

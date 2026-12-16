@@ -113,7 +113,7 @@ Configure these options in `.env` and recreate the signaling container:
 | Setting | Default | Effect and range |
 | --- | --- | --- |
 | `CROSSDESK_MAX_CONNECTIONS` | `8192` | Total signaling connections, 1–65536; includes devices, `C-*` controllers and unopened connections |
-| `CROSSDESK_NOFILE` | `32768` | Compose container file-descriptor limit; used and reserved FDs reduce effective capacity |
+| `CROSSDESK_NOFILE` | `32768` | Soft and hard file descriptor limits set when Compose creates the signaling container |
 | `CROSSDESK_AUTH_WORKERS` | `2` | Concurrent password workers, 1–32; controls CPU, memory and authentication throughput |
 | `CROSSDESK_AUTH_QUEUE_CAPACITY` | `4096` | Total outstanding requests, 1–16384; absorbs bursts without increasing calculation speed |
 | `CROSSDESK_AUTH_SOURCE_CAPACITY` | `256` | Outstanding requests per verified controller ID or unverified IP, 1–4096; prevents one source from filling the queue |
@@ -126,6 +126,8 @@ Identity peers opt in at login with `announcement_sync_version=2`. Matching `cat
 Keeping 2000 devices online does not require 2000 authentication threads. Only operations that verify passwords use these workers. Start with two, measure throughput on the deployment machine, and increase only with CPU headroom for TLS, heartbeats and database work. Each active Argon2id calculation needs approximately 19 MiB of algorithm memory; waiting requests do not allocate it. Password-based burst recovery time is approximately the request count divided by measured completion throughput, also constrained by source quotas. Choose a deadline covering that recovery time. Shared-egress deployments need source capacity, source rate and deadlines considered together.
 
 Existing `.env` settings override new defaults: an existing `CROSSDESK_MAX_CONNECTIONS=2048` remains 2048. The requested TCP listen backlog is 4096, subject to the OS limit, while concurrent unopened connections remain capped at 128. These settings cover signaling and reconnect recovery; sustained online operation, concurrent remote sessions and TURN bandwidth still need tests on the deployment machine.
+
+The server samples the process file descriptor (FD) soft limit about once per second. A live change takes effect on the next successful sample. To calculate the maximum connection count, the server subtracts the FDs open at startup and a reserve of 256 (272 with a separate admin port) from the current soft limit. The result is bounded to 0–65536. Low FD headroom can pause admissions before the connection limit is reached. A live adjustment lasts for the current process. To apply a new `.env` value to future starts, recreate the container with Compose.
 
 The server tracks recent handshake source IPs up to the larger of 4096 and the effective connection limit, which accounts for available file descriptors. A full table rejects new sources. Known sources continue to use their individual rate limits. During a reconnect burst, compare `tracked_sources` with `source_tracking_limit` in the `Signal latency` log and check whether `source_tracking_rejections_total` increased.
 

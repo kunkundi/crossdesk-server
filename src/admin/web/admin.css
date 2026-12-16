@@ -203,7 +203,7 @@ main:focus { outline: none; }
 .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .settings-group fieldset > .settings-actions { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border); }
 .ice-addresses { padding: 16px 0; border-top: 1px solid var(--border); }
-.ice-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
+.ice-heading, .capacity-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; }
 .ice-addresses h3, .ice-addresses h4 { margin: 0; font-size: 14px; }
 .ice-addresses h4 { font-size: 13px; }
 .ice-heading button, .ice-row button, .ice-add-url { min-height: 32px; padding: 4px 10px; font-size: 12px; }

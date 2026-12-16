@@ -137,6 +137,8 @@ class SignalServer {
   bool HandshakeLimitReached();
   void RetryAccept();
   void WakeAccept();
+  size_t ConfiguredConnectionLimit() const;
+  size_t FileDescriptorCeiling() const;
   void ApplyConnectionLimit(int override_limit);
   size_t SourceTrackingLimit() const;
   bool AdmitSource(const std::string& address);
@@ -217,13 +219,15 @@ class SignalServer {
   bool announcement_timer_pending_ = false;
   int announcement_interval_ms_;
   Clock::time_point fd_sampled_at_{};
+  int64_t startup_open_fds_ = -1;  // Excludes signaling sockets, unlike live samples.
   int64_t fd_baseline_ = 0;  // Conservative non-connection offset for the estimate.
   bool fd_sample_pending_ = false;
   const std::string diagnostic_instance_;
   uint64_t next_connection_id_ = 1;
   size_t pending_cleanup_ = 0;
   size_t max_connections_ = 8192, environment_limit_ = 8192;
-  size_t connection_ceiling_ = 65536;  // Fixed before any requests are served.
+  static constexpr size_t kMaxConnections = 65536;
+  size_t connection_ceiling_ = kMaxConnections;  // Network thread only.
   int override_limit_ = 0;
   ServerResourceMonitor resource_monitor_;  // Used only on the admin read worker.
   size_t fd_reserve_ = 256;

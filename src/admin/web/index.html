@@ -546,7 +546,10 @@
           </div>
           <div id="settings-access" class="settings-group" role="tabpanel" aria-labelledby="tab-access">
             <section id="capacity-settings" class="panel settings-panel" aria-labelledby="capacity-title" hidden>
-              <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
+              <div class="capacity-heading">
+                <h2 id="capacity-title" data-i18n="Change connection limit">Change connection limit</h2>
+                <button id="capacity-refresh" type="button" data-i18n="Refresh">Refresh</button>
+              </div>
               <p id="capacity-hint" class="section-description" data-i18n="This limit takes effect immediately. Existing signaling connections stay open, and new connections are admitted while the total is below the limit.">This limit takes effect immediately. Existing signaling connections stay open, and new connections are admitted while the total is below the limit.</p>
               <div class="capacity-layout">
                 <dl class="capacity-values">
@@ -611,7 +614,7 @@
           <div id="settings-preferences" class="settings-group" role="tabpanel" aria-labelledby="tab-preferences" hidden>
             <section class="panel settings-panel" aria-labelledby="refresh-preferences-title">
               <h2 id="refresh-preferences-title" data-i18n="Refresh preferences">Refresh preferences</h2>
-              <p class="section-description" data-i18n="Refresh preferences apply to Overview and Server resources in this browser.">Refresh preferences apply to Overview and Server resources in this browser.</p>
+              <p class="section-description" data-i18n="Refresh preferences apply to Overview, Server resources and connection limits in this browser.">Refresh preferences apply to Overview, Server resources and connection limits in this browser.</p>
               <label class="refresh-setting">
                 <span id="auto-refresh-label" data-i18n="Auto-refresh">Auto-refresh</span>
                 <input type="checkbox" id="settings-auto-refresh" aria-labelledby="auto-refresh-label" aria-describedby="auto-refresh-hint">
