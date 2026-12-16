@@ -1,10 +1,25 @@
 services:
+  crossdesk-init:
+    image: &crossdesk-image "${CROSSDESK_IMAGE:-crossdesk/crossdesk-server:latest}"
+    entrypoint: ["/docker/init.sh"]
+    network_mode: none
+    restart: "no"
+    environment:
+      EXTERNAL_IP: "${EXTERNAL_IP:?Set EXTERNAL_IP in .env}"
+    volumes:
+      - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}:/var/lib/crossdesk"
+      - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}:/var/log/crossdesk"
+
   crossdesk-server:
     build:
       context: .
       dockerfile: docker/dockerfile
-    image: "${CROSSDESK_IMAGE:-crossdesk/crossdesk-server:latest}"
+    image: *crossdesk-image
     container_name: crossdesk_server
+    command: ["--skip-init"]
+    depends_on:
+      crossdesk-init:
+        condition: service_completed_successfully
     network_mode: host
     restart: unless-stopped
     stop_grace_period: 20s
@@ -48,14 +63,6 @@ services:
       - /var/lib/crossdesk-updater/control/requests:/run/crossdesk-update/requests:rw
       - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}:/var/lib/crossdesk"
       - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}:/var/log/crossdesk"
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - test -s /var/lib/crossdesk/certs/api.crossdesk.cn.key && test -s /var/lib/crossdesk/certs/api.crossdesk.cn_bundle.crt
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 10s
     logging:
       # Application files have time-based retention. Avoid an unexpired copy
       # in Docker's json-file driver, which only supports size/count rotation.
@@ -73,8 +80,8 @@ services:
     entrypoint:
       - turnserver
     depends_on:
-      crossdesk-server:
-        condition: service_healthy
+      crossdesk-init:
+        condition: service_completed_successfully
     volumes:
       - "${CROSSDESK_DATA_DIR:-/var/lib/crossdesk}/certs:/certs:ro"
       - "${CROSSDESK_LOG_DIR:-/var/log/crossdesk}/coturn:/var/log/coturn"

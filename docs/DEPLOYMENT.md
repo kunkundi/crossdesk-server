@@ -66,7 +66,9 @@ sudo python3 install-linux.py compose
 
 这条命令启动 Compose 服务，并将宿主机升级程序设为开机启动。登录管理后台后，在「关于 → 版本升级」中检查版本并确认安装。
 
-`crossdesk_server` 会首次生成证书并创建数据库；`crossdesk_coturn` 等待证书文件就绪后启动。Compose 的健康检查只确认密钥和证书文件存在，还需通过下文的状态接口及实际客户端连接验证服务。
+使用与镜像同版本的 `compose.yaml`。Compose 先运行一次性任务 `crossdesk-init`，准备数据和日志目录、生成或复用证书，并检查证书与私钥是否匹配。任务成功退出后，`crossdesk_server` 和 `crossdesk_coturn` 才会启动。信令服务首次运行时创建数据库。运行期间无需 Docker 定时检查证书文件。
+
+运行 `sudo docker compose ps -a` 查看状态。`crossdesk-init` 显示 `Exited (0)` 表示成功。若初始化失败，运行 `sudo docker compose logs crossdesk-init` 查看原因，修复后重新执行 `sudo docker compose up -d --no-build`。通过下文的状态接口和实际客户端连接验证服务。
 
 本文连接示例均使用 Compose 默认端口 **9099**；如果修改了端口，后续 URL 和客户端配置也要一起修改。直接运行二进制且不传端口参数时，程序默认使用 **9090**。
 
@@ -112,7 +114,7 @@ Web 控制端（`web-*`）登录和刷新时均无法领取 TURN 凭据。会话
 
 这些是程序约定的**文件名**，不要求服务器使用 `api.crossdesk.cn` 域名。[自动生成脚本](../docker/generate_certs.sh) 只将 `EXTERNAL_IP` 写入证书的 IP 地址范围；客户端应使用该 IP。使用自定义域名时，需提供包含该域名的有效证书链和私钥，分别放到 `bundle.crt` 和 `.key` 对应的上述路径。
 
-[启动脚本](../docker/start.sh) 会复用已有证书。升级镜像或修改 `.env` 中的 IP 后，原证书仍会生效。使用受系统信任的 CA 证书时通常无需额外导入根证书。
+[初始化脚本](../docker/init.sh) 仅在上述三个文件均不存在时生成证书。已有证书链和私钥必须完整、非空且匹配，否则初始化会停止并保留原文件。升级镜像或修改 `.env` 中的 IP 后仍会复用已有证书。使用受系统信任的 CA 证书时可省略本地根证书。
 
 将自己部署的 `api.crossdesk.cn_root.crt` 复制到客户端后，按平台导入系统信任库：
 

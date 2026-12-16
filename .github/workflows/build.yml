@@ -30,7 +30,7 @@ jobs:
           COTURN_AUTH_SECRET: ci-validation-only-not-for-production
           COTURN_STATELESS_NONCE_SECRET: ci-validation-only-not-for-production
         run: |
-          bash -n docker/start.sh docker/generate_certs.sh
+          for script in docker/*.sh; do bash -n "$script"; done
           docker compose --env-file .env.example config --quiet
 
   build:

@@ -11,8 +11,8 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Coturn runs in a separate, pinned official container.
-# This image contains only CrossDesk Server and its certificate helper.
 COPY --chmod=755 docker/start.sh /start.sh
+COPY --chmod=755 docker/init.sh /docker/init.sh
 COPY --chmod=755 docker/generate_certs.sh /docker/generate_certs.sh
 COPY --chmod=755 dist/crossdesk_server /crossdesk-server/crossdesk_server
 COPY src/admin/web /crossdesk-server/admin

@@ -66,7 +66,9 @@ sudo python3 install-linux.py compose
 
 This starts the Compose stack and enables the host updater at boot. Once signed in, use **About → Server update** to check for a release and confirm installation.
 
-`crossdesk_server` creates its certificate and database on first startup; `crossdesk_coturn` waits for the certificate files. The Compose health check only verifies that the key/certificate files exist. Also verify the status API below and an actual client connection.
+Use the `compose.yaml` shipped with the image version. Compose first runs the one-shot `crossdesk-init` task to prepare the data and log directories, generate or reuse certificates, and check that the certificate matches the private key. Both `crossdesk_server` and `crossdesk_coturn` wait for the task to exit successfully. The signaling service creates the database on first startup. Docker no longer polls the certificate files at runtime.
+
+Run `sudo docker compose ps -a` to check status. `Exited (0)` indicates that `crossdesk-init` succeeded. If initialization fails, run `sudo docker compose logs crossdesk-init`, fix the reported issue, and retry with `sudo docker compose up -d --no-build`. Verify the status API below and an actual client connection.
 
 All connection examples below use the Compose default, **9099**. If you change it, update subsequent URLs and client settings as well. Running the binary directly without a port argument defaults to **9090**.
 
@@ -112,7 +114,7 @@ Default files are stored under `${CROSSDESK_DATA_DIR}/certs/`:
 
 These are **filenames expected by the program**; your server does not need the `api.crossdesk.cn` domain. The [certificate generator](../docker/generate_certs.sh) includes only `EXTERNAL_IP` as an IP subject alternative name. Use that IP in clients. For a custom domain, supply a valid certificate chain covering that domain and its private key at the `bundle.crt` and `.key` paths listed above.
 
-The [startup script](../docker/start.sh) reuses existing certificates across image upgrades and IP changes in `.env`. A certificate issued by a system-trusted CA usually needs no separate root import.
+The [initialization script](../docker/init.sh) generates certificates only when all three files above are absent. If the certificate chain or key is missing, empty or mismatched, initialization stops and preserves the existing files. Image upgrades and IP changes in `.env` reuse existing certificates. A certificate issued by a system-trusted CA can omit the local root certificate.
 
 Copy your deployment's `api.crossdesk.cn_root.crt` to each client and import it into the system trust store:
 
