@@ -2,7 +2,7 @@
 
 [Project overview](../README_EN.md) · [中文](ADMIN.md)
 
-[Enable the dashboard](#admin) · [Separate admin port](#separate-port) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
+[Enable the dashboard](#admin) · [Separate admin port](#separate-port) · [Risk controls](#device-risk-controls) · [Daily activity](#daily-active-controllers) · [Connection quality](#connection-quality) · [Authentication](#refresh-and-authentication) · [Device data requests](#device-data-requests)
 
 <a id="admin"></a>
 
@@ -102,6 +102,25 @@ Ending a session preserves that day's count. A maintenance task runs about every
 Collection starts when the feature is enabled: earlier dates display `—`, and the first day is marked partial. Only today and yesterday are retained. Admin `/api/admin/stats` and `/api/admin/overview` expose counts and coverage in `stats.daily_active_controllers`; the public stats API keeps its existing fields.
 
 Web and CLI temporary identities, presence and historical associations are removed on disconnect, so they leave no offline device entry. Today's and yesterday's activity contributions are preserved. Background batches clean legacy and interrupted offline temporary records.
+
+### Connection quality
+
+**Overview → Connection quality** offers Today, Yesterday and Last 7 days (including today). Each successful join with a new `route_generation` counts once on its start date in Beijing time (UTC+8). A new join from the same device counts again. Logins, failed authentication and resumed sessions add no joins.
+
+| Metric | Numerator | Denominator |
+| --- | --- | --- |
+| Ever direct | Initially direct connections plus connections upgraded to direct | Connections with a reported route |
+| Initially direct | Connections whose first route was direct | Connections with a reported route |
+| Relay to direct | Initially relayed connections that switched to direct at least once | Initially relayed connections |
+| Route coverage | Connections with a reported route | All new joins |
+
+A zero denominator displays as `—`. The seven-day view sums counts before calculating rates. The distribution bar includes all joins and shows unreported routes separately. Direct routes include LAN and IPv6 paths. Relay counts include forced TURN. Route reports alone cannot identify attempts or successes of the active UDP hole-punching algorithm.
+
+Counters follow the first peer to report a valid route. Duplicate reports, reports from the other peer and further route changes after a direct route add no counts. Later upgrades count toward the original join date. The live session view still prefers the host’s current route. After a server restart, restored connections only update the live route.
+
+Admin endpoints `/api/admin/stats` and `/api/admin/overview` return `today`, `yesterday` and `last_7_days` in `stats.connection_stats`. Each period includes `total`, `initial_direct`, `initial_relay`, `relay_to_direct` and `partial`. Periods entirely before collection began return `null`. Public statistics omit this data.
+
+The dashboard reads live counters from memory. The server saves changed days in a batch every five minutes and on normal shutdown. A crash can lose changes since the last successful save. SQLite retains 90 calendar days of daily aggregates without device IDs, IP addresses or individual route records.
 
 ### Refresh and authentication
 

@@ -159,6 +159,7 @@ class DeviceDBManager {
   bool WriteConnectionLimit(int limit);
   // Calendar-day controller counts, available only through the admin API.
   nlohmann::json GetDailyControllerStats();
+  nlohmann::json GetConnectionStats() const;
   // Deletes expired offline identities, presence and associations together.
   // A device and its controller clone share the latest activity deadline.
   // Batches share the writer's transaction ordering with login/logout.
@@ -234,6 +235,8 @@ class DeviceDBManager {
   bool DeviceIdExists(const std::string& device_id);
   int64_t GetRuntimeLastSeen();
   void InitDailyControllerActivity();
+  void InitConnectionStats(int64_t now);
+  void FlushConnectionStats();
   void RefreshDailyControllerActivity(int64_t now);
   void RecordDailyControllerActivity(int64_t now,
                                     const std::string& transmission_id = "",
@@ -246,6 +249,7 @@ class DeviceDBManager {
   sqlite3* db_;
   std::shared_ptr<SessionRoutes> session_routes_;
   int64_t activity_day_ = 0;
+  std::chrono::steady_clock::time_point next_stats_flush_{};
   mutable std::recursive_mutex db_mutex_;
 };
 

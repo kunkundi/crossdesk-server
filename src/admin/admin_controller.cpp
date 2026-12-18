@@ -1011,6 +1011,7 @@ nlohmann::json AdminController::BuildAdminStats(const AdminHttpRequest& request)
   if (sample_resources_) stats["resources"] = BuildResources(request.capacity);
   stats["daily_active_controllers"] = db_ ? db_->GetDailyControllerStats()
                                         : nlohmann::json(nullptr);
+  stats["connection_stats"] = db_ ? db_->GetConnectionStats() : nlohmann::json(nullptr);
   return stats;
 }
 

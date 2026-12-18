@@ -2,9 +2,10 @@
 
 #include <stdexcept>
 
+#include "log.h"
+
 namespace {
-constexpr int64_t kDay = 86400;
-constexpr int64_t kBeijingOffset = 8 * 3600;
+constexpr int64_t kDay = SessionRoutes::kDay;
 constexpr const char* kCreateActivity =
     "CREATE TABLE IF NOT EXISTS daily_controller_activity ("
     "day_start INTEGER NOT NULL, device_id TEXT NOT NULL,"
@@ -17,7 +18,7 @@ int64_t Now() {
 }
 
 int64_t DayStart(int64_t now) {
-  return (now + kBeijingOffset) / kDay * kDay - kBeijingOffset;
+  return SessionRoutes::DayStart(now);
 }
 
 class Statement {
@@ -37,6 +38,7 @@ class Statement {
       throw std::runtime_error(sqlite3_errmsg(db_));
     return rc == SQLITE_ROW;
   }
+  void Reset() { sqlite3_reset(stmt_); }
   int64_t Number(int column) { return sqlite3_column_int64(stmt_, column); }
   std::string Text(int column) {
     const auto* text = sqlite3_column_text(stmt_, column);
@@ -127,13 +129,18 @@ void DeviceDBManager::RecordDailyControllerActivity(
 void DeviceDBManager::RefreshDailyControllerActivity(int64_t now) {
   const auto today = DayStart(now);
   if (today == activity_day_) return;
+  const auto oldest = today - (SessionRoutes::kRetentionDays - 1) * kDay;
   Exec(db_, "BEGIN IMMEDIATE;");
   try {
     RecordDailyControllerActivity(now);
     Statement prune(db_, "DELETE FROM daily_controller_activity WHERE day_start<?;");
     prune.Bind(1, today - kDay);
     prune.Row();
+    Statement routes(db_, "DELETE FROM daily_connection_stats WHERE day_start<?;");
+    routes.Bind(1, oldest);
+    routes.Row();
     Exec(db_, "COMMIT;");
+    session_routes_->PruneBefore(oldest);
     activity_day_ = today;
   } catch (...) {
     sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
@@ -186,4 +193,78 @@ nlohmann::json DeviceDBManager::GetDailyControllerStats() {
     if (!result[period].is_null()) result[period][kind] = query.Number(3);
   }
   return result;
+}
+
+void DeviceDBManager::InitConnectionStats(int64_t now) {
+  Exec(db_, "CREATE TABLE IF NOT EXISTS daily_connection_stats ("
+            "day_start INTEGER PRIMARY KEY, total INTEGER NOT NULL,"
+            "initial_direct INTEGER NOT NULL, initial_relay INTEGER NOT NULL,"
+            "relay_to_direct INTEGER NOT NULL);");
+  Statement start(db_, "UPDATE server_runtime SET connection_stats_started_at=?1 "
+                       "WHERE id=1 AND connection_stats_started_at=0;");
+  start.Bind(1, now);
+  start.Row();
+  Statement tracking(db_, "SELECT connection_stats_started_at FROM server_runtime WHERE id=1;");
+  if (!tracking.Row()) throw std::runtime_error("Missing connection stats start time");
+  Statement query(db_, "SELECT day_start,total,initial_direct,initial_relay,relay_to_direct "
+                       "FROM daily_connection_stats WHERE day_start BETWEEN ?1 AND ?2;");
+  query.Bind(1, DayStart(now) - (SessionRoutes::kRetentionDays - 1) * kDay);
+  query.Bind(2, DayStart(now));
+  SessionRoutes::DailyCounts counts;
+  while (query.Row())
+    counts[query.Number(0)] = {query.Number(1), query.Number(2), query.Number(3), query.Number(4)};
+  session_routes_->InitCounts(tracking.Number(0), counts);
+}
+
+void DeviceDBManager::FlushConnectionStats() {
+  // One writer, absolute totals. Retrying a failed batch is idempotent.
+  try {
+    const auto pending = session_routes_->PendingCounts();
+    if (pending.empty()) return;
+    Exec(db_, "BEGIN IMMEDIATE;");
+    try {
+      Statement save(db_,
+          "INSERT OR REPLACE INTO daily_connection_stats "
+          "(day_start,total,initial_direct,initial_relay,relay_to_direct) "
+          "VALUES (?1,?2,?3,?4,?5);");
+      for (const auto& [day, counts] : pending) {
+        save.Bind(1, day);
+        save.Bind(2, counts.total);
+        save.Bind(3, counts.initial_direct);
+        save.Bind(4, counts.initial_relay);
+        save.Bind(5, counts.relay_to_direct);
+        save.Row();
+        save.Reset();
+      }
+      Exec(db_, "COMMIT;");
+    } catch (...) {
+      sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+      throw;
+    }
+    session_routes_->MarkSaved(pending);
+  } catch (const std::exception& error) {
+    LOG_WARN("Failed to save connection statistics: {}", error.what());
+  }
+}
+
+nlohmann::json DeviceDBManager::GetConnectionStats() const {
+  const auto today = DayStart(Now());
+  const auto history = session_routes_->RecentCounts(today);
+  if (!history.started_at) return nullptr;
+  const auto period = [&](int first, int last) -> nlohmann::json {
+    if (history.started_at >= today + (1 - first) * kDay) return nullptr;
+    SessionRoutes::Counts sum;
+    for (int i = first; i <= last; ++i) {
+      const auto& day = history.days[i];
+      sum.total += day.total;
+      sum.initial_direct += day.initial_direct;
+      sum.initial_relay += day.initial_relay;
+      sum.relay_to_direct += day.relay_to_direct;
+    }
+    return {{"total", sum.total}, {"initial_direct", sum.initial_direct},
+            {"initial_relay", sum.initial_relay}, {"relay_to_direct", sum.relay_to_direct},
+            {"partial", history.started_at > today - last * kDay}};
+  };
+  return {{"timezone", "Asia/Shanghai"}, {"started_at", history.started_at},
+          {"today", period(0, 0)}, {"yesterday", period(1, 1)}, {"last_7_days", period(0, 6)}};
 }

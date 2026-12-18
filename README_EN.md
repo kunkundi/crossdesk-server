@@ -110,7 +110,7 @@ Once the updater is running, open **About → Server update**, check for a relea
 
 | Page | Purpose |
 | --- | --- |
-| Overview | Online desktop, mobile, Web and CLI clients, daily active controllers, client filters, and active session disconnection |
+| Overview | Online desktop, mobile, Web and CLI clients, daily active controllers, [direct and relay upgrade rates](docs/ADMIN_EN.md#connection-quality), client filters, and active session disconnection |
 | Server resources | CPU, memory, network traffic, and signaling connection capacity |
 | Data management | Exact-device queries, JSON summary export, and cleanup with password confirmation |
 | Risk controls | Review and manage password authentication restrictions |

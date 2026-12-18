@@ -223,6 +223,42 @@
             </article>
           </div>
           <p id="daily-coverage" class="daily-coverage hidden" role="status"></p>
+          <section id="connection-quality" class="hidden" aria-labelledby="quality-title">
+            <div class="metrics-heading quality-heading">
+              <h2 id="quality-title" data-i18n="Connection quality">Connection quality</h2>
+              <div class="segments quality-periods" role="group" aria-label="Period" data-i18n-aria-label="Period">
+                <button type="button" data-period="today" aria-pressed="true" class="active" data-i18n="Today">Today</button>
+                <button type="button" data-period="yesterday" aria-pressed="false" data-i18n="Yesterday">Yesterday</button>
+                <button type="button" data-period="last_7_days" aria-pressed="false" data-i18n="Last 7 days">Last 7 days</button>
+              </div>
+              <details class="metrics-help">
+                <summary data-i18n="Counting rules">Counting rules</summary>
+                <div class="metrics-help-content">
+                  <p data-i18n="Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.">Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.</p>
+                  <p data-i18n="We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.">We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.</p>
+                  <p data-i18n="Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.">Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.</p>
+                </div>
+              </details>
+            </div>
+            <div class="panel quality-panel">
+              <dl class="quality-rates">
+                <div><dt data-i18n="Ever direct">Ever direct</dt><dd id="quality-direct">—</dd></div>
+                <div><dt data-i18n="Initially direct">Initially direct</dt><dd id="quality-initial">—</dd></div>
+                <div><dt data-i18n="Relay to direct">Relay to direct</dt><dd id="quality-upgrade">—</dd></div>
+                <div><dt data-i18n="Route coverage">Route coverage</dt><dd id="quality-coverage">—</dd></div>
+              </dl>
+              <div class="quality-bar" aria-hidden="true">
+                <span class="quality-p2p"></span><span class="quality-relay"></span><span class="quality-unknown"></span>
+              </div>
+              <div class="quality-counts">
+                <span><span data-i18n="New joins">New joins</span> <b id="quality-total">—</b></span>
+                <span><i class="quality-p2p"></i><span data-i18n="Used direct">Used direct</span> <b id="quality-direct-count">—</b></span>
+                <span><i class="quality-relay"></i><span data-i18n="Relay only">Relay only</span> <b id="quality-relay-count">—</b></span>
+                <span><i class="quality-unknown"></i><span data-i18n="Unreported">Unreported</span> <b id="quality-unknown-count">—</b></span>
+                <span id="quality-note" role="status"></span>
+              </div>
+            </div>
+          </section>
           <div class="monitoring-grid">
             <section id="clients" class="panel presence-panel" aria-labelledby="clients-title">
               <div class="section-heading">
