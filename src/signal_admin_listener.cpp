@@ -146,7 +146,9 @@ void SignalServer::OnAdminHttp(Hdl hdl) {
   }
   net::error_code ec;
   const auto peer = con->get_raw_socket().remote_endpoint(ec);
-  auto request = HttpRequest(con, ec ? "unknown" : peer.address().to_string());
+  const auto peer_address =
+      ec ? std::string("unknown") : NormalizePeerAddress(peer.address());
+  auto request = HttpRequest(con, ResolveClientAddress(peer_address, con));
   {
     std::lock_guard<std::mutex> lock(listener.snapshot_mutex);
     request.capacity = listener.capacity;
