@@ -18,8 +18,13 @@ class SessionRoutes {
  public:
   struct Counts {
     int64_t total = 0, initial_direct = 0, initial_relay = 0, relay_to_direct = 0;
+    bool operator==(const Counts& other) const {
+      return total == other.total && initial_direct == other.initial_direct &&
+             initial_relay == other.initial_relay && relay_to_direct == other.relay_to_direct;
+    }
   };
-  using DailyCounts = std::map<int64_t, Counts>;
+  using CountsByKind = std::map<std::string, Counts>;
+  using DailyCounts = std::map<int64_t, CountsByKind>;
   static constexpr int64_t kDay = 86400;
   static constexpr int64_t kRetentionDays = 90;
   static int64_t DayStart(int64_t now) {
@@ -31,16 +36,12 @@ class SessionRoutes {
   // endpoint and first route cannot be inferred from a replayed observation.
   void Begin(const std::string& transmission, const std::string& guest,
              const std::string& host, const std::string& generation,
-             int64_t start_day = 0) {
+             int64_t start_day = 0, const std::string& kind = {}) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto& session = sessions_[{transmission, guest}];
     if (session.generation == generation) return;
-    session = {host, generation, start_day};
-    if (start_day) {
-      auto& day = daily_[start_day];
-      ++day.counts.total;
-      day.dirty = true;
-    }
+    session = {host, generation, kind, start_day};
+    if (start_day) daily_[start_day].Increment(kind, &Counts::total);
   }
 
   std::string Generation(const std::string& transmission,
@@ -88,10 +89,10 @@ class SessionRoutes {
   }
 
   struct History {
-    int64_t started_at;
-    std::array<Counts, 7> days;
+    int64_t started_at, by_kind_started_at;
+    std::array<CountsByKind, 7> days;
   };
-  void InitCounts(int64_t started_at, const DailyCounts& counts);
+  void InitCounts(int64_t started_at, int64_t by_kind_started_at, const DailyCounts& counts);
   void PruneBefore(int64_t oldest_day);
   History RecentCounts(int64_t today) const;
   DailyCounts PendingCounts() const;
@@ -101,19 +102,24 @@ class SessionRoutes {
   enum class Route : uint8_t { Unknown, Direct, Relay };
   enum class Tracking : uint8_t { FirstReport, HostRelay, GuestRelay, Done };
   struct Session {
-    std::string host, generation;
+    std::string host, generation, kind;
     int64_t start_day = 0;
     Route host_route = Route::Unknown, guest_route = Route::Unknown;
     Tracking tracking = Tracking::FirstReport;
   };
   struct Day {
-    Counts counts;
+    CountsByKind counts;
     bool dirty = false;
+    void Increment(const std::string& kind, int64_t Counts::*field) {
+      ++(counts["all"].*field);
+      if (kind == "pc" || kind == "mobile" || kind == "web") ++(counts[kind].*field);
+      dirty = true;
+    }
   };
   void Observe(Session& session, bool host, const std::string& route);
   mutable std::mutex mutex_;
   std::map<std::pair<std::string, std::string>, Session> sessions_;
-  int64_t started_at_ = 0;
+  int64_t started_at_ = 0, by_kind_started_at_ = 0;
   std::map<int64_t, Day> daily_;
 };
 

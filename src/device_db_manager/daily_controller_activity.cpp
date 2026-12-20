@@ -96,7 +96,8 @@ void DeviceDBManager::InitDailyControllerActivity() {
 }
 
 void DeviceDBManager::RecordDailyControllerActivity(
-    int64_t now, const std::string& transmission_id, const std::string& guest_id) {
+    int64_t now, const std::string& transmission_id, const std::string& guest_id,
+    std::string* joined_kind) {
   std::string sql =
       "INSERT INTO daily_controller_activity(day_start,device_id,kind) "
       "SELECT DISTINCT ?1,s.normalized_guest_id,"
@@ -114,16 +115,18 @@ void DeviceDBManager::RecordDailyControllerActivity(
       "WHERE s.activity_confirmed=1 AND s.normalized_guest_id<>'' ";
   if (!transmission_id.empty())
     sql += "AND s.transmission_id=?2 AND s.guest_id=?3 ";
-  sql +=
-      "ON CONFLICT(day_start,device_id) DO UPDATE SET kind=excluded.kind "
-      "WHERE daily_controller_activity.kind<>excluded.kind;";
+  sql += "ON CONFLICT(day_start,device_id) DO UPDATE SET kind=excluded.kind ";
+  // A repeat join needs the controller kind even if today's row is unchanged.
+  sql += joined_kind ? "RETURNING kind;" : "WHERE daily_controller_activity.kind<>excluded.kind;";
   Statement record(db_, sql.c_str());
   record.Bind(1, DayStart(now));
   if (!transmission_id.empty()) {
     record.Bind(2, transmission_id);
     record.Bind(3, guest_id);
   }
-  record.Row();
+  while (record.Row()) {
+    if (joined_kind) *joined_kind = record.Text(0);
+  }
 }
 
 void DeviceDBManager::RefreshDailyControllerActivity(int64_t now) {
@@ -139,6 +142,9 @@ void DeviceDBManager::RefreshDailyControllerActivity(int64_t now) {
     Statement routes(db_, "DELETE FROM daily_connection_stats WHERE day_start<?;");
     routes.Bind(1, oldest);
     routes.Row();
+    Statement by_kind(db_, "DELETE FROM daily_connection_stats_by_kind WHERE day_start<?;");
+    by_kind.Bind(1, oldest);
+    by_kind.Row();
     Exec(db_, "COMMIT;");
     session_routes_->PruneBefore(oldest);
     activity_day_ = today;
@@ -200,20 +206,32 @@ void DeviceDBManager::InitConnectionStats(int64_t now) {
             "day_start INTEGER PRIMARY KEY, total INTEGER NOT NULL,"
             "initial_direct INTEGER NOT NULL, initial_relay INTEGER NOT NULL,"
             "relay_to_direct INTEGER NOT NULL);");
-  Statement start(db_, "UPDATE server_runtime SET connection_stats_started_at=?1 "
-                       "WHERE id=1 AND connection_stats_started_at=0;");
+  // Older daily totals cannot be attributed to a controller kind.
+  Exec(db_, "CREATE TABLE IF NOT EXISTS daily_connection_stats_by_kind ("
+            "day_start INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('pc','mobile','web')),"
+            "total INTEGER NOT NULL, initial_direct INTEGER NOT NULL, initial_relay INTEGER NOT NULL,"
+            "relay_to_direct INTEGER NOT NULL, PRIMARY KEY(day_start,kind));");
+  Statement start(db_, "UPDATE server_runtime SET "
+                       "connection_stats_started_at=coalesce(nullif(connection_stats_started_at,0),?1),"
+                       "connection_stats_by_kind_started_at=coalesce(nullif(connection_stats_by_kind_started_at,0),?1) "
+                       "WHERE id=1;");
   start.Bind(1, now);
   start.Row();
-  Statement tracking(db_, "SELECT connection_stats_started_at FROM server_runtime WHERE id=1;");
+  Statement tracking(db_, "SELECT connection_stats_started_at,connection_stats_by_kind_started_at "
+                          "FROM server_runtime WHERE id=1;");
   if (!tracking.Row()) throw std::runtime_error("Missing connection stats start time");
-  Statement query(db_, "SELECT day_start,total,initial_direct,initial_relay,relay_to_direct "
-                       "FROM daily_connection_stats WHERE day_start BETWEEN ?1 AND ?2;");
+  Statement query(db_, "SELECT day_start,'all',total,initial_direct,initial_relay,relay_to_direct "
+                       "FROM daily_connection_stats WHERE day_start BETWEEN ?1 AND ?2 "
+                       "UNION ALL "
+                       "SELECT day_start,kind,total,initial_direct,initial_relay,relay_to_direct "
+                       "FROM daily_connection_stats_by_kind WHERE day_start BETWEEN ?1 AND ?2;");
   query.Bind(1, DayStart(now) - (SessionRoutes::kRetentionDays - 1) * kDay);
   query.Bind(2, DayStart(now));
   SessionRoutes::DailyCounts counts;
   while (query.Row())
-    counts[query.Number(0)] = {query.Number(1), query.Number(2), query.Number(3), query.Number(4)};
-  session_routes_->InitCounts(tracking.Number(0), counts);
+    counts[query.Number(0)][query.Text(1)] = {
+        query.Number(2), query.Number(3), query.Number(4), query.Number(5)};
+  session_routes_->InitCounts(tracking.Number(0), tracking.Number(1), counts);
 }
 
 void DeviceDBManager::FlushConnectionStats() {
@@ -223,18 +241,26 @@ void DeviceDBManager::FlushConnectionStats() {
     if (pending.empty()) return;
     Exec(db_, "BEGIN IMMEDIATE;");
     try {
-      Statement save(db_,
+      Statement save_all(db_,
           "INSERT OR REPLACE INTO daily_connection_stats "
           "(day_start,total,initial_direct,initial_relay,relay_to_direct) "
           "VALUES (?1,?2,?3,?4,?5);");
-      for (const auto& [day, counts] : pending) {
-        save.Bind(1, day);
-        save.Bind(2, counts.total);
-        save.Bind(3, counts.initial_direct);
-        save.Bind(4, counts.initial_relay);
-        save.Bind(5, counts.relay_to_direct);
-        save.Row();
-        save.Reset();
+      Statement save_kind(db_,
+          "INSERT OR REPLACE INTO daily_connection_stats_by_kind "
+          "(day_start,total,initial_direct,initial_relay,relay_to_direct,kind) "
+          "VALUES (?1,?2,?3,?4,?5,?6);");
+      for (const auto& [day, by_kind] : pending) {
+        for (const auto& [kind, counts] : by_kind) {
+          auto& save = kind == "all" ? save_all : save_kind;
+          save.Bind(1, day);
+          save.Bind(2, counts.total);
+          save.Bind(3, counts.initial_direct);
+          save.Bind(4, counts.initial_relay);
+          save.Bind(5, counts.relay_to_direct);
+          if (kind != "all") save.Bind(6, kind);
+          save.Row();
+          save.Reset();
+        }
       }
       Exec(db_, "COMMIT;");
     } catch (...) {
@@ -251,11 +277,14 @@ nlohmann::json DeviceDBManager::GetConnectionStats() const {
   const auto today = DayStart(Now());
   const auto history = session_routes_->RecentCounts(today);
   if (!history.started_at) return nullptr;
-  const auto period = [&](int first, int last) -> nlohmann::json {
-    if (history.started_at >= today + (1 - first) * kDay) return nullptr;
+  const auto period = [&](const std::string& kind, int64_t started_at,
+                          int first, int last) -> nlohmann::json {
+    if (started_at >= today + (1 - first) * kDay) return nullptr;
     SessionRoutes::Counts sum;
     for (int i = first; i <= last; ++i) {
-      const auto& day = history.days[i];
+      const auto it = history.days[i].find(kind);
+      if (it == history.days[i].end()) continue;
+      const auto& day = it->second;
       sum.total += day.total;
       sum.initial_direct += day.initial_direct;
       sum.initial_relay += day.initial_relay;
@@ -263,8 +292,17 @@ nlohmann::json DeviceDBManager::GetConnectionStats() const {
     }
     return {{"total", sum.total}, {"initial_direct", sum.initial_direct},
             {"initial_relay", sum.initial_relay}, {"relay_to_direct", sum.relay_to_direct},
-            {"partial", history.started_at > today - last * kDay}};
+            {"partial", started_at > today - last * kDay}};
   };
-  return {{"timezone", "Asia/Shanghai"}, {"started_at", history.started_at},
-          {"today", period(0, 0)}, {"yesterday", period(1, 1)}, {"last_7_days", period(0, 6)}};
+  const auto series = [&](const std::string& kind, int64_t started_at) {
+    return nlohmann::json{{"started_at", started_at},
+                          {"today", period(kind, started_at, 0, 0)},
+                          {"yesterday", period(kind, started_at, 1, 1)},
+                          {"last_7_days", period(kind, started_at, 0, 6)}};
+  };
+  auto result = series("all", history.started_at);
+  result["timezone"] = "Asia/Shanghai";
+  for (const auto* kind : {"pc", "mobile", "web"})
+    result["by_kind"][kind] = series(kind, history.by_kind_started_at);
+  return result;
 }

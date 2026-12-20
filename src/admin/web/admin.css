@@ -380,7 +380,7 @@ tbody tr:last-child > td { border-bottom: 0; }
 
 /* Keep the working lists in view; only their rows scroll on desktop. */
 .page-heading h1 { font-size: 24px; letter-spacing: -.4px; }
-#overview { container-type: inline-size; }
+#overview, #quality-page { container-type: inline-size; }
 .monitoring-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; margin-bottom: 18px; }
 .section-heading h2 { font-size: 16px; }
 .list-scroll { max-height: clamp(280px, calc(100vh - 460px), 680px); scrollbar-gutter: stable; }
@@ -491,7 +491,7 @@ tbody tr:last-child > td { border-bottom: 0; }
   select { height: 44px; }
   .page-heading { gap: 12px; flex-wrap: wrap; }
   .page-heading h1 { font-size: 20px; }
-  #overview > .page-heading, #resources-page > .page-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  #overview > .page-heading, #quality-page > .page-heading, #resources-page > .page-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
   .refresh-controls { display: contents; }
   .refresh-meta { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; text-align: left; font-size: 11px; }
   .last-refresh { font-size: 11px; }
@@ -581,7 +581,7 @@ tbody tr:last-child > td { border-bottom: 0; }
 @media (max-width: 380px) {
   main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
   .header-inner { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
-  .metrics-timezone { order: 3; width: 100%; margin-top: -2px; }
+  #overview .metrics-timezone { order: 3; width: 100%; margin-top: -2px; }
 }
 @container (min-width: 721px) {
   @supports (grid-template-rows: subgrid) {

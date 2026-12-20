@@ -16,21 +16,21 @@ void SessionRoutes::Observe(Session& session, bool host, const std::string& rout
   if (it == daily_.end()) return;  // A session may outlive the retention window.
   auto& day = it->second;
   if (selected == Route::Relay) {
-    ++day.counts.initial_relay;
+    day.Increment(session.kind, &Counts::initial_relay);
     session.tracking = relay;
   } else {
-    if (session.tracking == relay)
-      ++day.counts.relay_to_direct;
-    else
-      ++day.counts.initial_direct;
+    day.Increment(session.kind, session.tracking == relay
+                                    ? &Counts::relay_to_direct
+                                    : &Counts::initial_direct);
     session.tracking = Tracking::Done;
   }
-  day.dirty = true;
 }
 
-void SessionRoutes::InitCounts(int64_t started_at, const DailyCounts& counts) {
+void SessionRoutes::InitCounts(int64_t started_at, int64_t by_kind_started_at,
+                               const DailyCounts& counts) {
   std::lock_guard<std::mutex> lock(mutex_);
   started_at_ = started_at;
+  by_kind_started_at_ = by_kind_started_at;
   daily_.clear();
   for (const auto& [day, entry] : counts) daily_[day] = {entry, false};
 }
@@ -42,7 +42,7 @@ void SessionRoutes::PruneBefore(int64_t oldest_day) {
 
 SessionRoutes::History SessionRoutes::RecentCounts(int64_t today) const {
   std::lock_guard<std::mutex> lock(mutex_);
-  History result{started_at_, {}};
+  History result{started_at_, by_kind_started_at_, {}};
   for (size_t i = 0; i < result.days.size(); ++i) {
     auto it = daily_.find(today - static_cast<int64_t>(i) * kDay);
     if (it != daily_.end()) result.days[i] = it->second.counts;
@@ -63,12 +63,6 @@ void SessionRoutes::MarkSaved(const DailyCounts& saved) {
   std::lock_guard<std::mutex> lock(mutex_);
   for (const auto& [day, snapshot] : saved) {
     auto it = daily_.find(day);
-    if (it == daily_.end()) continue;
-    const auto& current = it->second.counts;
-    if (current.total == snapshot.total &&
-        current.initial_direct == snapshot.initial_direct &&
-        current.initial_relay == snapshot.initial_relay &&
-        current.relay_to_direct == snapshot.relay_to_direct)
-      it->second.dirty = false;
+    if (it != daily_.end() && it->second.counts == snapshot) it->second.dirty = false;
   }
 }

@@ -240,7 +240,8 @@ class DeviceDBManager {
   void RefreshDailyControllerActivity(int64_t now);
   void RecordDailyControllerActivity(int64_t now,
                                     const std::string& transmission_id = "",
-                                    const std::string& guest_id = "");
+                                    const std::string& guest_id = "",
+                                    std::string* joined_kind = nullptr);
   void UpdateDailyControllerKind(const std::string& device_id,
                                  const std::string& platform);
 

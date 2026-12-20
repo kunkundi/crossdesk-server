@@ -56,6 +56,7 @@ void AddCapacityFields(nlohmann::json& result, const AdminConnectionCapacity& ca
 bool IsAdminPagePath(std::string path) {
   if (!path.empty() && path.back() == '/') path.pop_back();
   return path == "/admin" || path == "/admin/overview" ||
+         path == "/admin/connection-quality" ||
          path == "/admin/resources" || path == "/admin/data" ||
          path == "/admin/settings" || path == "/admin/about" ||
          path == "/admin/announcements" || path == "/admin/risk";

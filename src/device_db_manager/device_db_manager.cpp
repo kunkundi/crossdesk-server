@@ -578,6 +578,7 @@ void DeviceDBManager::InitDB() {
 
   EnsureTextColumn(db_, "server_runtime", "settings_overrides");
   EnsureIntegerColumn(db_, "server_runtime", "connection_stats_started_at");
+  EnsureIntegerColumn(db_, "server_runtime", "connection_stats_by_kind_started_at");
   EnsureIntegerColumn(db_, "server_runtime", "max_connections",
                       "CHECK(typeof(max_connections)='integer' AND max_connections BETWEEN 0 AND 65536)");
 
@@ -1374,8 +1375,10 @@ bool DeviceDBManager::StartRemoteControlSession(
   }
 
   const auto started = NowSeconds();
+  std::string joined_kind;
   try {
-    RecordDailyControllerActivity(started, transmission_id, guest_id);
+    RecordDailyControllerActivity(started, transmission_id, guest_id,
+                                  new_generation ? &joined_kind : nullptr);
   } catch (const std::exception& error) {
     rollback();
     LOG_ERROR("Failed to record controller activity: {}", error.what());
@@ -1391,7 +1394,7 @@ bool DeviceDBManager::StartRemoteControlSession(
   }
   if (new_generation) {
     session_routes_->Begin(transmission_id, guest_id, saved_host, generation,
-                           SessionRoutes::DayStart(started));
+                           SessionRoutes::DayStart(started), joined_kind);
     *new_generation = std::move(generation);
   }
   return true;

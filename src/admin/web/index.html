@@ -44,6 +44,10 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 4 14L16 12h5"/></svg>
           <span data-i18n="Overview">Overview</span>
         </a>
+        <a href="/admin/connection-quality" data-page-link="quality">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20v-3m5 3v-7m5 7V9m5 11V4"/></svg>
+          <span data-i18n="Connection quality">Connection quality</span>
+        </a>
         <a href="/admin/resources" data-page-link="resources">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
           <span data-i18n="Server resources">Server resources</span>
@@ -223,42 +227,6 @@
             </article>
           </div>
           <p id="daily-coverage" class="daily-coverage hidden" role="status"></p>
-          <section id="connection-quality" class="hidden" aria-labelledby="quality-title">
-            <div class="metrics-heading quality-heading">
-              <h2 id="quality-title" data-i18n="Connection quality">Connection quality</h2>
-              <div class="segments quality-periods" role="group" aria-label="Period" data-i18n-aria-label="Period">
-                <button type="button" data-period="today" aria-pressed="true" class="active" data-i18n="Today">Today</button>
-                <button type="button" data-period="yesterday" aria-pressed="false" data-i18n="Yesterday">Yesterday</button>
-                <button type="button" data-period="last_7_days" aria-pressed="false" data-i18n="Last 7 days">Last 7 days</button>
-              </div>
-              <details class="metrics-help">
-                <summary data-i18n="Counting rules">Counting rules</summary>
-                <div class="metrics-help-content">
-                  <p data-i18n="Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.">Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.</p>
-                  <p data-i18n="We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.">We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.</p>
-                  <p data-i18n="Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.">Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.</p>
-                </div>
-              </details>
-            </div>
-            <div class="panel quality-panel">
-              <dl class="quality-rates">
-                <div><dt data-i18n="Ever direct">Ever direct</dt><dd id="quality-direct">—</dd></div>
-                <div><dt data-i18n="Initially direct">Initially direct</dt><dd id="quality-initial">—</dd></div>
-                <div><dt data-i18n="Relay to direct">Relay to direct</dt><dd id="quality-upgrade">—</dd></div>
-                <div><dt data-i18n="Route coverage">Route coverage</dt><dd id="quality-coverage">—</dd></div>
-              </dl>
-              <div class="quality-bar" aria-hidden="true">
-                <span class="quality-p2p"></span><span class="quality-relay"></span><span class="quality-unknown"></span>
-              </div>
-              <div class="quality-counts">
-                <span><span data-i18n="New joins">New joins</span> <b id="quality-total">—</b></span>
-                <span><i class="quality-p2p"></i><span data-i18n="Used direct">Used direct</span> <b id="quality-direct-count">—</b></span>
-                <span><i class="quality-relay"></i><span data-i18n="Relay only">Relay only</span> <b id="quality-relay-count">—</b></span>
-                <span><i class="quality-unknown"></i><span data-i18n="Unreported">Unreported</span> <b id="quality-unknown-count">—</b></span>
-                <span id="quality-note" role="status"></span>
-              </div>
-            </div>
-          </section>
           <div class="monitoring-grid">
             <section id="clients" class="panel presence-panel" aria-labelledby="clients-title">
               <div class="section-heading">
@@ -409,6 +377,63 @@
                 </div>
               </div>
             </section>
+          </div>
+        </section>
+        <section id="quality-page" class="hidden" data-page="quality" aria-labelledby="quality-title">
+          <div class="page-heading">
+            <h1 id="quality-title" data-i18n="Connection quality">Connection quality</h1>
+            <div class="refresh-controls">
+              <div class="refresh-meta">
+                <span id="quality-refresh-status" class="refresh-status manual" role="status">Manual refresh</span>
+                <span class="last-refresh"><span data-i18n="Last refresh:">Last refresh:</span> <time id="quality-last-refresh">—</time></span>
+              </div>
+              <button id="quality-refresh" type="button" class="refresh-button" data-i18n="Refresh">Refresh</button>
+            </div>
+          </div>
+          <div id="quality-error" class="error refresh-error" role="alert"></div>
+          <p id="quality-unavailable" class="hidden section-description" role="status" data-i18n="Connection statistics are unavailable.">Connection statistics are unavailable.</p>
+          <div id="connection-quality" class="hidden">
+            <div class="metrics-heading quality-heading">
+              <div class="segments quality-kinds" role="group" aria-label="Controller type" data-i18n-aria-label="Controller type">
+                <button type="button" data-kind="all" aria-pressed="true" class="active" data-i18n="All">All</button>
+                <button type="button" data-kind="pc" aria-pressed="false">PC</button>
+                <button type="button" data-kind="mobile" aria-pressed="false" data-i18n="Mobile">Mobile</button>
+                <button type="button" data-kind="web" aria-pressed="false">Web</button>
+              </div>
+              <div class="segments quality-periods" role="group" aria-label="Period" data-i18n-aria-label="Period">
+                <button type="button" data-period="today" aria-pressed="true" class="active" data-i18n="Today">Today</button>
+                <button type="button" data-period="yesterday" aria-pressed="false" data-i18n="Yesterday">Yesterday</button>
+                <button type="button" data-period="last_7_days" aria-pressed="false" data-i18n="Last 7 days">Last 7 days</button>
+              </div>
+              <span class="metrics-timezone" data-i18n="Beijing time · resets at 00:00">Beijing time · resets at 00:00</span>
+              <details class="metrics-help">
+                <summary data-i18n="Counting rules">Counting rules</summary>
+                <div class="metrics-help-content">
+                  <p data-i18n="Connections are grouped by the controller at join time. Mobile includes iOS and Android. All also includes CLI and earlier connections without a category.">Connections are grouped by the controller at join time. Mobile includes iOS and Android. All also includes CLI and earlier connections without a category.</p>
+                  <p data-i18n="Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.">Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.</p>
+                  <p data-i18n="We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.">We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.</p>
+                  <p data-i18n="Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.">Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.</p>
+                </div>
+              </details>
+            </div>
+            <div class="panel quality-panel">
+              <dl class="quality-rates">
+                <div><dt data-i18n="Ever direct">Ever direct</dt><dd id="quality-direct">—</dd></div>
+                <div><dt data-i18n="Initially direct">Initially direct</dt><dd id="quality-initial">—</dd></div>
+                <div><dt data-i18n="Relay to direct">Relay to direct</dt><dd id="quality-upgrade">—</dd></div>
+                <div><dt data-i18n="Route coverage">Route coverage</dt><dd id="quality-coverage">—</dd></div>
+              </dl>
+              <div class="quality-bar" aria-hidden="true">
+                <span class="quality-p2p"></span><span class="quality-relay"></span><span class="quality-unknown"></span>
+              </div>
+              <div class="quality-counts">
+                <span><span data-i18n="New joins">New joins</span> <b id="quality-total">—</b></span>
+                <span><i class="quality-p2p"></i><span data-i18n="Used direct">Used direct</span> <b id="quality-direct-count">—</b></span>
+                <span><i class="quality-relay"></i><span data-i18n="Relay only">Relay only</span> <b id="quality-relay-count">—</b></span>
+                <span><i class="quality-unknown"></i><span data-i18n="Unreported">Unreported</span> <b id="quality-unknown-count">—</b></span>
+                <span id="quality-note" role="status"></span>
+              </div>
+            </div>
           </div>
         </section>
         <section id="resources-page" class="hidden" data-page="resources" aria-labelledby="resources-title">
@@ -650,7 +675,7 @@
           <div id="settings-preferences" class="settings-group" role="tabpanel" aria-labelledby="tab-preferences" hidden>
             <section class="panel settings-panel" aria-labelledby="refresh-preferences-title">
               <h2 id="refresh-preferences-title" data-i18n="Refresh preferences">Refresh preferences</h2>
-              <p class="section-description" data-i18n="Refresh preferences apply to Overview, Server resources and connection limits in this browser.">Refresh preferences apply to Overview, Server resources and connection limits in this browser.</p>
+              <p class="section-description" data-i18n="Refresh preferences apply to Overview, Connection quality, Server resources and connection limits in this browser.">Refresh preferences apply to Overview, Connection quality, Server resources and connection limits in this browser.</p>
               <label class="refresh-setting">
                 <span id="auto-refresh-label" data-i18n="Auto-refresh">Auto-refresh</span>
                 <input type="checkbox" id="settings-auto-refresh" aria-labelledby="auto-refresh-label" aria-describedby="auto-refresh-hint">

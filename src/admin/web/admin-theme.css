@@ -386,13 +386,16 @@ tbody tr:last-child > td { border-bottom: 0; }
 .quality-counts i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 #quality-note { margin-left: auto; }
 #quality-note:empty { display: none; }
+@container (max-width: 740px) {
+  .quality-heading { row-gap: 6px; }
+  .quality-heading .segments { order: 1; display: flex; width: 100%; margin: 0; }
+  .quality-heading .segments button { flex: 1; min-height: 44px; justify-content: center; padding: 4px; }
+}
 @container (max-width: 600px) {
   .quality-panel { padding: 12px 14px; }
   .quality-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quality-rates dd { font-size: 23px; }
   .quality-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; }
-  .quality-periods { order: 1; display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin: 0; }
-  .quality-periods button { min-height: 44px; justify-content: center; padding: 4px; }
   #quality-note { grid-column: 1 / -1; margin-left: 0; }
 }
 
