@@ -20,6 +20,7 @@ class PowerRouter {
   using Clock = std::chrono::steady_clock;
   enum class Phase {
     authenticating,
+    resolving,
     preparing,
     challenged,
     committed,

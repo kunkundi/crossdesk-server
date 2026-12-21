@@ -96,8 +96,20 @@ void PowerRouter::Prepare(const std::string& id) {
   auto& j = r.intent;
   if (!hosts_.count(r.host))
     return Reject(id, r.host.expired() ? "offline" : "unsupported");
+  const bool resolving = j.at("op") == "resolving";
+  auto key = owner_.device_db_manager_->ReadLoginPublicKey(j.at("target"));
+  if (!key || !p::Hex(*key) || *key == j.at("source_key"))
+    return Reject(id, "unavailable");
+  if (!resolving && j.at("target_key") != *key)
+    return Reject(id, "identity_changed");
+  if (resolving) j["target_key"] = *key;
   r.verifier = owner_.device_db_manager_->ReadPassword(j.at("target"));
   if (!Live(r)) return Reject(id, "unavailable");
+  if (resolving) {
+    r.phase = Phase::resolving;
+    owner_.send_msg_(r.client, p::Resolved(j));
+    return;
+  }
   r.phase = Phase::preparing;
   owner_.send_msg_(r.host, j);
 }
@@ -146,8 +158,8 @@ bool PowerRouter::Process(
   const auto op = p::Field(j, "op"), req = p::Field(j, "request_id");
   auto id = p::Field(j, "route_id");
   if (!p::Hex(req)) return false;
-  if (op == "open") {
-    if (!p::Opening(j, false, false) || j.at("channel") != instance_ ||
+  if (op == "open" || op == "resolve") {
+    if (!p::Initial(j, false) || j.at("channel") != instance_ ||
         !Current(h, j.at("source"), j.at("source_key")))
       return false;
     const auto target = p::Field(j, "target");
@@ -164,13 +176,15 @@ bool PowerRouter::Process(
       return true;
     }
     if (!SignalNegotiation::VerifyDeviceSignature(
-            j.at("source_key"), p::Transcript(j, "intent"), j.at("intent_sig")))
+            j.at("source_key"),
+            p::Transcript(j, op == "resolve" ? "resolve" : "intent"),
+            j.at("intent_sig")))
       return false;
     id = RandomId();
     if (id.empty() || routes_.count(id)) return false;
     auto prepare = j;
     prepare.erase("password");
-    prepare["op"] = "prepare";
+    prepare["op"] = op == "resolve" ? "resolving" : "prepare";
     prepare["route_id"] = id;
     routes_.emplace(id, Route{h, users.GetWsHandle(target), std::move(prepare),
                               Clock::now() + 15s});
@@ -217,13 +231,26 @@ bool PowerRouter::Process(
   if (!source && !Same(h, r.host)) return false;
   if (op == "cancel" && source && r.phase < Phase::committed &&
       (p::Exact(j, {}) || p::Exact(j, {"route_id"}))) {
-    if (r.phase != Phase::authenticating)
+    if (r.phase >= Phase::preparing)
       owner_.send_msg_(r.host, p::Frame("cancel", req, id));
     routes_.erase(it);
     return true;
   }
   if (!Live(r)) {
     Reject(id, "expired");
+    return true;
+  }
+  if (r.phase == Phase::resolving) {
+    if (!source) return false;
+    auto prepared = m;
+    if (!p::Authorize(prepared, j, false) ||
+        !SignalNegotiation::VerifyDeviceSignature(
+            prepared.at("source_key"), p::Transcript(prepared, "intent"),
+            prepared.at("intent_sig")))
+      return false;
+    r.intent = std::move(prepared);
+    r.phase = Phase::preparing;
+    owner_.send_msg_(r.host, r.intent);
     return true;
   }
   bool complete = false;
@@ -258,14 +285,17 @@ bool PowerRouter::Process(
     else if (r.phase == Phase::accepted && status != "accepted" &&
              status != "rejected") {
       complete = true;
-      if (status == "submitted" &&
-          observations_.size() < 1024 &&
+      if (status == "submitted" && observations_.size() < 1024 &&
           std::count_if(observations_.begin(), observations_.end(),
                         [&](const auto& o) {
                           return Same(o.second.client, r.client);
                         }) < 4)
         observations_[id] = {
-            r.client,           r.host, req, m.at("target"), m.at("target_key"),
+            r.client,
+            r.host,
+            req,
+            m.at("target"),
+            m.at("target_key"),
             Clock::now() + (m.at("action") == "reboot" ? 180s : 60s),
             m.at("action") == "reboot"};
     } else

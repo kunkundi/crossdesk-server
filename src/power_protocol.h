@@ -96,8 +96,11 @@ inline Json Error(const std::string &request, const std::string &code,
     j["retry_after"] = static_cast<unsigned>(std::min(86400, retry));
   return j;
 }
-inline bool Opening(const Json &j, bool lan, bool prepare) {
-  if (Field(j, "op") != (prepare ? "prepare" : "open") ||
+inline bool Opening(const Json &j, bool lan, bool prepare,
+                    bool resolve = false) {
+  const auto expected = resolve ? (prepare ? "resolving" : "resolve")
+                                : (prepare ? "prepare" : "open");
+  if (Field(j, "op") != expected ||
       !Exact(j, {"route", "channel", "source", "target", "source_key",
                  "target_key", "action", "intent_sig",
                  prepare ? "route_id" : "password"}))
@@ -107,13 +110,36 @@ inline bool Opening(const Json &j, bool lan, bool prepare) {
          (lan ? (a.empty() && b.empty())
               : (Device(a) && Device(b) && a != b)) &&
          Hex(Field(j, "channel")) && Hex(Field(j, "source_key")) &&
-         Hex(Field(j, "target_key")) &&
+         (resolve ? Field(j, "target_key").empty()
+                  : Hex(Field(j, "target_key"))) &&
          j.at("source_key") != j.at("target_key") &&
          Action(Field(j, "action")) && Hex(Field(j, "intent_sig"), 128) &&
          (prepare ? Hex(Field(j, "route_id"))
                   : (!Field(j, "password").empty() &&
                      Field(j, "password").size() <= 256 &&
                      Field(j, "password").rfind("invite:", 0) != 0));
+}
+inline bool Initial(const Json &j, bool lan) {
+  return Opening(j, lan, false, Field(j, "op") == "resolve");
+}
+// Only the authenticated password verifier can supply the target key. A
+// resolution is never a power command. A fresh, key-bound signature is
+// required.
+inline Json Resolved(const Json &pending) {
+  auto j = Frame("resolved", pending.at("request_id"), pending.at("route_id"));
+  j["target_key"] = pending.at("target_key");
+  return j;
+}
+inline bool Authorize(Json &pending, const Json &reply, bool lan) {
+  if (Field(pending, "op") != "resolving" ||
+      Field(reply, "op") != "authorize" ||
+      !Exact(reply, {"route_id", "intent_sig"}) ||
+      Field(reply, "request_id") != Field(pending, "request_id") ||
+      Field(reply, "route_id") != Field(pending, "route_id"))
+    return false;
+  pending["op"] = "prepare";
+  pending["intent_sig"] = reply.at("intent_sig");
+  return Opening(pending, lan, true);
 }
 inline Json Intent(const std::string &request, bool lan,
                    const std::string &channel, const std::string &source,

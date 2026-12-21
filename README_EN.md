@@ -106,7 +106,7 @@ In the desktop client, open **Settings → General → Self-Hosted Config**, ent
 
 The server automatically routes ID power requests when both endpoints negotiate a supported protocol version. No server configuration is required. LAN connections and wake relays operate independently.
 
-Both devices must sign in with device keys on the same service. The server verifies the target’s permanent connection password and routing signatures. It strips the password before forwarding. The target must separately authorize the controller key, route and action. The server has no offline queue or administrative broadcast. Revoking permission on the target cannot undo a request already submitted to the OS.
+Both devices must sign in with device keys on the same service. The server verifies the target’s permanent connection password. On first use it returns the signed-in target’s public key to the controller. The controller signs a command bound to that key. The server checks the signature and forwards the command without the password. The target must enable remote shutdown and restart locally. Any existing trusted-device restriction still applies. The server has no offline queue or administrative broadcast. Revoking permission on the target cannot undo a request already submitted to the OS.
 
 <a id="admin"></a>
 
