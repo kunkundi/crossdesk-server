@@ -694,7 +694,8 @@ def main():
             # Windows also closes the job if the launcher crashes or its scheduled task is ended.
             import win32api
             import win32job
-            job = win32job.CreateJobObject(None, None)
+            # pywin32 declares the name as a non-nullable string, so None raises TypeError; "" requests an unnamed job.
+            job = win32job.CreateJobObject(None, "")
             info_class = win32job.JobObjectExtendedLimitInformation
             limits = win32job.QueryInformationJobObject(job, info_class)
             limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
