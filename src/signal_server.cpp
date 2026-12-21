@@ -929,6 +929,7 @@ void SignalServer::QueueSessionCleanup(
             // Login, release and presence changes are ordered on this one
             // worker. A release of an old handle cannot log out a newer handle
             // for that ID.
+            wake_router_.Logout(hdl);
             const auto id = transmission_manager_->ReleaseUserSession(hdl);
             if (!id.empty()) {
               presence_manager_->OnLogout(id);
@@ -2001,6 +2002,12 @@ void SignalServer::ProcessMessage(
         break;
       case "client_info"_H:
         valid = signal_negotiation_->client_info(hdl, j);
+        break;
+      case "wake_routes"_H:
+      case "wake_device"_H:
+      case "wake_device_result"_H:
+        valid = wake_router_.Process(*transmission_manager_, hdl, j,
+            [this](Hdl to, json message) { SendMsg(to, std::move(message)); });
         break;
       case "recent_connections_presence"_H: {
         const std::string user_id = transmission_manager_->GetUserId(hdl);

@@ -29,6 +29,7 @@
 #include "device_db_manager.h"
 #include "notification_service.h"
 #include "presence_manager.h"
+#include "wake_router.h"
 #include "resource_monitor.h"
 #include "session_recovery.h"
 #include "credential_queue.h"
@@ -294,6 +295,7 @@ class SignalServer {
   std::unique_ptr<DeviceDBManager> device_db_manager_;
   std::unique_ptr<SignalNegotiation> signal_negotiation_;
   std::unique_ptr<SessionRecovery> session_recovery_;
+  WakeRouter wake_router_;
   std::unique_ptr<PresenceManager> presence_manager_;
   std::unique_ptr<NotificationService> notification_service_;
   std::unique_ptr<NotificationService> notification_read_service_;

@@ -27,6 +27,9 @@ class SessionRecovery;
 
 class SignalNegotiation {
  public:
+  static bool VerifyDeviceSignature(const std::string& public_key,
+                                    const std::string& transcript,
+                                    const std::string& signature);
   // Run computation on a credential worker; run its returned continuation on
   // the application worker after checking that the connection is still alive.
   using CredentialWork = std::function<std::function<void()>()>;

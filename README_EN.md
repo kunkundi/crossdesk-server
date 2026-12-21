@@ -30,6 +30,8 @@ If your AI assistant can read this repository, copy the prompt below and replace
 
 Clients try a direct P2P connection first and use TURN when a relay is needed. Compose starts Coturn alongside signaling. Native deployments can use an existing TURN server.
 
+**Wake on LAN** uses the existing WSS service. Upgrade the server before the desktop clients. An online client on the target subnet sends wake packets. No extra listener or database migration is required. Relays must sign in with device keys. Mobile controllers can use their persistent ID login. Both server and relay verify the request against the pairing key approved by the relay. Relay grants are held in memory and expire on disconnect or lease expiry.
+
 <a id="deployment"></a>
 <a id="deploy-without-docker"></a>
 
