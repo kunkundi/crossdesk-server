@@ -102,6 +102,12 @@ In the desktop client, open **Settings → General → Self-Hosted Config**, ent
 
 [Certificate files, trust commands, and platform setup](docs/DEPLOYMENT_EN.md#clients)
 
+### Remote power routing
+
+The server automatically routes ID power requests when both endpoints negotiate a supported protocol version. No server configuration is required. LAN connections and wake relays operate independently.
+
+Both devices must sign in with device keys on the same service. The server verifies the target’s permanent connection password and routing signatures. It strips the password before forwarding. The target must separately authorize the controller key, route and action. The server has no offline queue or administrative broadcast. Revoking permission on the target cannot undo a request already submitted to the OS.
+
 <a id="admin"></a>
 
 ## Admin dashboard

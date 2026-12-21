@@ -24,6 +24,7 @@
 
 using nlohmann::json;
 class SessionRecovery;
+class PowerRouter;
 
 class SignalNegotiation {
  public:
@@ -45,6 +46,8 @@ class SignalNegotiation {
       std::shared_ptr<DeviceAuthLimiter> device_auth_limiter = nullptr,
       size_t source_credential_limit = 60);
   ~SignalNegotiation();
+
+  PowerRouter& Power() { return *power_; }
 
   using SendLoginFailure = std::function<void(websocketpp::connection_hdl, json, const char*)>;
   void SetSendMsgCallback(
@@ -96,6 +99,8 @@ class SignalNegotiation {
   std::shared_ptr<DeviceAuthLimiter> AuthLimiter() const { return device_auth_limiter_; }
 
  private:
+  friend class PowerRouter;
+  std::unique_ptr<PowerRouter> power_;
   struct PasswordChangeResult {
     std::string password_fingerprint;
     json response;

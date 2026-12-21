@@ -1,4 +1,6 @@
 #include "signal_server.h"
+#include "power_protocol.h"
+#include "power_router.h"
 
 #include <algorithm>
 #include <openssl/rand.h>
@@ -1724,6 +1726,10 @@ void SignalServer::OnMessage(websocketpp::connection_hdl hdl,
     return;
   }
   const auto type = j["type"].get<std::string>();
+  if (type == "power") {
+    j = crossdesk::power::Parse(msg->get_payload());
+    if (!j.is_object()) return;
+  }
   if (type == "login" && it->second->diagnostic_id.empty()) {
     auto field = j.find("diagnostic_id");
     if (field != j.end() && field->is_string() && DiagnosticId(field->get_ref<const std::string&>()))
@@ -1886,6 +1892,7 @@ void SignalServer::ScheduleCredentialPump() {
       if (!application_worker_->Submit([this] {
             if (!stopping_) {
               credential_queue_->Pump();
+              signal_negotiation_->Power().Tick();
               signal_negotiation_->TickJoinDeliveries([this](websocketpp::connection_hdl host) {
                 server_.get_io_service().post([this, host] {
                   auto it = connections_.find(host);
@@ -2003,6 +2010,9 @@ void SignalServer::ProcessMessage(
       case "client_info"_H:
         valid = signal_negotiation_->client_info(hdl, j);
         break;
+      case "power"_H:
+        valid = signal_negotiation_->Power().Process(hdl, j, state->source_address, dispatch);
+        break;
       case "wake_routes"_H:
       case "wake_device"_H:
       case "wake_device_result"_H:
@@ -2036,6 +2046,7 @@ void SignalServer::ProcessMessage(
           }
           auto statuses = presence_manager_->BatchQuery(device_ids);
           json resp = {{"type", "presence"}, {"devices", json::array()}};
+          signal_negotiation_->Power().Presence(hdl, j, resp);
           for (const auto& p : statuses) {
             resp["devices"].push_back({{"id", p.first}, {"online", p.second}});
           }

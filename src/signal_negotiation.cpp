@@ -1,4 +1,5 @@
 #include "signal_negotiation.h"
+#include "power_router.h"
 #include "controller_identity.h"
 #include "session_recovery.h"
 
@@ -105,7 +106,9 @@ SignalNegotiation::SignalNegotiation(
                                      DeviceAuthLimiter::kTargetFailures,
                                      DeviceAuthLimiter::Policy::Exponential)),
       credential_work_limiter_(DeviceAuthLimiter::Clock::now,
-                               source_credential_limit) {}
+                               source_credential_limit) {
+  power_ = std::make_unique<PowerRouter>(*this);
+}
 
 SignalNegotiation::~SignalNegotiation() {}
 
@@ -171,6 +174,10 @@ void SignalNegotiation::AddConnectionIceConfig(
 
 bool SignalNegotiation::SendFailure(websocketpp::connection_hdl hdl, json reply,
                                     const char* diagnostic) {
+  if (reply.at("type") == "power") {
+    power_->Deny(hdl, reply);
+    return false;
+  }
   if (send_login_failure_ && reply.at("type") == "login") {
     send_login_failure_(hdl, std::move(reply), diagnostic);
   } else {
@@ -400,6 +407,7 @@ void SignalNegotiation::RegisterDevice(
 
 void SignalNegotiation::AddLoginCapabilities(websocketpp::connection_hdl hdl,
     const json& request, json& reply) {
+  power_->Login(hdl, request, reply);
   if (request.contains("heartbeat_version") && request["heartbeat_version"] == 1) {
     const auto profile = request.find("heartbeat_profile");
     reply["heartbeat_seconds"] = profile != request.end() && *profile == "desktop" ? 60 : 20;
@@ -411,6 +419,7 @@ void SignalNegotiation::AddLoginCapabilities(websocketpp::connection_hdl hdl,
 }
 
 void SignalNegotiation::ForgetSignalingHandle(websocketpp::connection_hdl hdl) {
+  power_->Logout(hdl);
   receipt_hosts_.erase(hdl);
   invite_requests_.erase(hdl);
 }
