@@ -10,6 +10,8 @@
 namespace {
 using namespace std::chrono_literals;
 namespace p = crossdesk::power;
+// Reject brief reconnects while Windows is still ending the old session.
+constexpr auto kRebootTransition = 5s;
 std::string RandomId() {
   unsigned char bytes[32];
   if (RAND_bytes(bytes, sizeof(bytes)) != 1) return {};
@@ -36,6 +38,17 @@ void PowerRouter::Login(Hdl h, const json& j, json& reply) {
       owner_.transmission_manager_->GetVerifiedDeviceId(h) != id)
     return;
   hosts_.insert(h);
+  const auto now = Clock::now();
+  for (auto& [_, o] : observations_) {
+    if (!o.reboot || o.target != id) continue;
+    o.last_host = h;
+    // The new system may itself reconnect during startup. Preserve a
+    // confirmed outage, but restart the online interval on each login.
+    if (o.offline_since && now - *o.offline_since >= kRebootTransition)
+      o.saw_outage = true;
+    o.offline_since.reset();
+    o.online_since = now;
+  }
   reply["power_v"] = 1;
   reply["power_instance"] = instance_;
 }
@@ -127,7 +140,11 @@ void PowerRouter::Logout(Hdl h) {
     if (Same(it->second.client, h))
       it = observations_.erase(it);
     else {
-      if (Same(it->second.original, h)) it->second.offline = true;
+      auto& o = it->second;
+      if (Same(o.last_host, h)) {
+        o.offline_since = Clock::now();
+        o.online_since.reset();
+      }
       ++it;
     }
   }
@@ -201,13 +218,14 @@ bool PowerRouter::Process(
     if (!Same(h, o.client) || o.request != req || Clock::now() >= o.deadline)
       return false;
     auto host = users.GetWsHandle(o.target);
-    if (o.offline && o.reboot && !Same(o.original, host) &&
-        Current(host, o.target, o.target_key)) {
+    if (o.reboot && o.saw_outage && o.online_since &&
+        Clock::now() - *o.online_since >= kRebootTransition &&
+        Same(o.last_host, host) && Current(host, o.target, o.target_key)) {
       auto reply = p::Frame("observed", req, id);
       reply["state"] = "online_same_key";
       owner_.send_msg_(h, std::move(reply));
       observations_.erase(it);
-    } else if (o.offline && host.expired()) {
+    } else if (o.offline_since && host.expired()) {
       auto reply = p::Frame("observed", req, id);
       reply["state"] = "offline";
       owner_.send_msg_(h, std::move(reply));
@@ -297,7 +315,7 @@ bool PowerRouter::Process(
             m.at("target"),
             m.at("target_key"),
             Clock::now() + (m.at("action") == "reboot" ? 180s : 60s),
-            m.at("action") == "reboot"};
+            m.at("action") == "reboot", false, {}, {}};
     } else
       return false;
   } else

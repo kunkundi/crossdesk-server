@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <map>
+#include <optional>
 #include <set>
 
 #include "signal_negotiation.h"
@@ -35,10 +36,12 @@ class PowerRouter {
     std::optional<DevicePasswordRecord> verifier;
   };
   struct Observation {
-    Hdl client, original;
+    Hdl client, last_host;
     std::string request, target, target_key;
     Clock::time_point deadline;
-    bool reboot, offline = false;
+    bool reboot;
+    bool saw_outage = false;
+    std::optional<Clock::time_point> offline_since, online_since;
   };
 
  public:
