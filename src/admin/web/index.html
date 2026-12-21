@@ -411,26 +411,26 @@
                 <div class="metrics-help-content">
                   <p data-i18n="Connections are grouped by the controller at join time. Mobile includes iOS and Android. All also includes CLI and earlier connections without a category.">Connections are grouped by the controller at join time. Mobile includes iOS and Android. All also includes CLI and earlier connections without a category.</p>
                   <p data-i18n="Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.">Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.</p>
-                  <p data-i18n="We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.">We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.</p>
-                  <p data-i18n="Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.">Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.</p>
+                  <p data-i18n="Both direct rates use connections with a reported route. The initial rate counts direct routes at first report. The overall rate also includes connections that switched from relay to direct. We follow the first peer to report and count LAN connections as direct.">Both direct rates use connections with a reported route. The initial rate counts direct routes at first report. The overall rate also includes connections that switched from relay to direct. We follow the first peer to report and count LAN connections as direct.</p>
+                  <p data-i18n="The relay-to-direct rate is the share of initially relayed connections that switched to direct. The route reporting rate and the bar cover all new connections. Gray indicates a missing route report. A dash means no data for that rate.">The relay-to-direct rate is the share of initially relayed connections that switched to direct. The route reporting rate and the bar cover all new connections. Gray indicates a missing route report. A dash means no data for that rate.</p>
                 </div>
               </details>
             </div>
             <div class="panel quality-panel">
               <dl class="quality-rates">
-                <div><dt data-i18n="Ever direct">Ever direct</dt><dd id="quality-direct">—</dd></div>
-                <div><dt data-i18n="Initially direct">Initially direct</dt><dd id="quality-initial">—</dd></div>
-                <div><dt data-i18n="Relay to direct">Relay to direct</dt><dd id="quality-upgrade">—</dd></div>
-                <div><dt data-i18n="Route coverage">Route coverage</dt><dd id="quality-coverage">—</dd></div>
+                <div><dt data-i18n="Overall direct rate">Overall direct rate</dt><dd id="quality-direct">—</dd></div>
+                <div><dt data-i18n="Initial direct rate">Initial direct rate</dt><dd id="quality-initial">—</dd></div>
+                <div><dt data-i18n="Relay-to-direct rate">Relay-to-direct rate</dt><dd id="quality-upgrade">—</dd></div>
+                <div><dt data-i18n="Route reporting rate">Route reporting rate</dt><dd id="quality-coverage">—</dd></div>
               </dl>
               <div class="quality-bar" aria-hidden="true">
                 <span class="quality-p2p"></span><span class="quality-relay"></span><span class="quality-unknown"></span>
               </div>
               <div class="quality-counts">
                 <span><span data-i18n="New joins">New joins</span> <b id="quality-total">—</b></span>
-                <span><i class="quality-p2p"></i><span data-i18n="Used direct">Used direct</span> <b id="quality-direct-count">—</b></span>
-                <span><i class="quality-relay"></i><span data-i18n="Relay only">Relay only</span> <b id="quality-relay-count">—</b></span>
-                <span><i class="quality-unknown"></i><span data-i18n="Unreported">Unreported</span> <b id="quality-unknown-count">—</b></span>
+                <span><i class="quality-p2p"></i><span data-i18n="Direct">Direct</span> <b id="quality-direct-count">—</b></span>
+                <span><i class="quality-relay"></i><span data-i18n="Relay">Relay</span> <b id="quality-relay-count">—</b></span>
+                <span><i class="quality-unknown"></i><span data-i18n="No report">No report</span> <b id="quality-unknown-count">—</b></span>
                 <span id="quality-note" role="status"></span>
               </div>
             </div>

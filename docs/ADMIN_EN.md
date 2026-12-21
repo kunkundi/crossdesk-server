@@ -111,14 +111,14 @@ The controller at join time determines the category, regardless of the host or w
 
 | Metric | Numerator | Denominator |
 | --- | --- | --- |
-| Ever direct | Initially direct connections plus connections upgraded to direct | Connections with a reported route |
-| Initially direct | Connections whose first route was direct | Connections with a reported route |
-| Relay to direct | Initially relayed connections that switched to direct at least once | Initially relayed connections |
-| Route coverage | Connections with a reported route | All new joins |
+| Overall direct rate | Connections that started direct or switched to direct later | Connections with a reported route |
+| Initial direct rate | Connections whose first reported route was direct | Connections with a reported route |
+| Relay-to-direct rate | Connections that switched from relay to direct | Initially relayed connections |
+| Route reporting rate | Connections with a reported route | All new joins |
 
-A zero denominator displays as `—`. The seven-day view sums counts before calculating rates. The distribution bar includes all joins and shows unreported routes separately. Direct routes include LAN and IPv6 paths. Relay counts include forced TURN. Route reports alone cannot identify attempts or successes of the active UDP hole-punching algorithm.
+A zero denominator displays as `—`. The seven-day view sums counts before calculating rates. The bar includes all new connections and shows unreported routes separately. Connections that switch from relay to direct count only in the direct segment. Direct routes include LAN and IPv6 paths. Relay counts include forced TURN. Route reports alone cannot identify attempts or successes of the active UDP hole-punching algorithm.
 
-Counters follow the first peer to report a valid route. Duplicate reports, reports from the other peer and further route changes after a direct route add no counts. Later upgrades count toward the original join date. The live session view still prefers the host’s current route. After a server restart, restored connections only update the live route.
+Counters follow the first peer to report a valid route. Each connection counts as direct at most once. A switch to direct counts toward the original join date. The live session view still prefers the host’s current route. After a server restart, restored connections only update the live route.
 
 Admin endpoints `/api/admin/stats` and `/api/admin/overview` keep the overall counts in `stats.connection_stats` and expose the categories under `by_kind.pc`, `by_kind.mobile` and `by_kind.web`. Each series includes `started_at`, `today`, `yesterday` and `last_7_days`. Each period includes `total`, `initial_direct`, `initial_relay`, `relay_to_direct` and `partial`. Periods entirely before the corresponding collection start return `null`. Public statistics omit this data.
 
