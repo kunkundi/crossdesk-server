@@ -38,6 +38,22 @@ bool GetStringField(const json& j, const char* key, std::string& value) {
   return true;
 }
 
+// Report video updates only when the signaling path can route them. A server
+// without this extension omits the capability on the initial offer and answer.
+void CopyVideoCapability(const json& source, json& destination) {
+  const auto it = source.find("video_update");
+  if (it == source.end() || !it->is_object() || !it->contains("version") ||
+      it->at("version") != 1) return;
+  auto& capability = destination["video_update"];
+  capability = {{"version", 1}, {"receive", it->contains("receive") && it->at("receive") == true}};
+  if (destination.at("type") == "offer") {
+    if (it->contains("receive_h264") && it->at("receive_h264") == true)
+      capability["receive_h264"] = true;
+    if (it->contains("streams") && it->at("streams").is_array())
+      capability["streams"] = it->at("streams");
+  }
+}
+
 bool ValidDeviceCredentials(const std::string& device_id,
                             const std::string& password) {
   // SQLite binds IDs as C strings. Reject embedded NULs to prevent multiple
@@ -1026,6 +1042,7 @@ bool SignalNegotiation::offer(websocketpp::connection_hdl hdl, const json& j) {
     if (!generation.empty()) message["route_generation"] = generation;
     if (!sdp.empty() && !receipt_hosts_.count(hdl))
       ConfirmDelivery({transmission_id, remote_user_id}, hdl, {});
+    CopyVideoCapability(j, message);
     AddConnectionIceConfig(message, remote_user_id);
     LOG_INFO("[{}] send offer to [{}]", user_id, remote_user_id);
     send_msg_(destination_hdl, message);
@@ -1077,12 +1094,35 @@ bool SignalNegotiation::answer(websocketpp::connection_hdl hdl, const json& j) {
                     {"sdp", sdp},
                     {"remote_user_id", user_id},
                     {"transmission_id", transmission_id}};
+    CopyVideoCapability(j, message);
     LOG_INFO("[{}] send answer to [{}]", user_id, remote_user_id);
     send_msg_(destination_hdl, message);
   } else {
     LOG_ERROR("Invalid answer msg");
   }
 
+  return true;
+}
+
+// An update belongs to an existing pair. It cannot admit a session, refresh
+// credentials, or acknowledge a join on either peer's behalf.
+bool SignalNegotiation::video_update(websocketpp::connection_hdl hdl, const json& j) {
+  std::string transmission, sender, remote;
+  if (!GetStringField(j, "transmission_id", transmission) ||
+      !GetStringField(j, "user_id", sender) || !GetStringField(j, "remote_user_id", remote) ||
+      !IsAuthorizedPeerSignal(hdl, sender, remote, transmission)) return false;
+
+  const auto update = j.find("update");
+  if (update == j.end() || !update->is_object() || !update->contains("op") ||
+      (update->at("op") != "offer" && update->at("op") != "answer") ||
+      !update->contains("tx") || !update->at("tx").is_number_unsigned() ||
+      update->at("tx") == 0) return false;
+
+  json message = {{"type", "video_update"}, {"transmission_id", transmission},
+                  {"remote_user_id", sender}, {"update", *update}};
+  if (!CopyOptionalIceUfrag(j, message) || !message.contains("ufrag") ||
+      message.at("ufrag") == "") return false;
+  send_msg_(transmission_manager_->GetWsHandle(remote, transmission), std::move(message));
   return true;
 }
 

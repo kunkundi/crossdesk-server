@@ -1991,6 +1991,9 @@ void SignalServer::ProcessMessage(
       case "answer"_H:
         valid = signal_negotiation_->answer(hdl, j);
         break;
+      case "video_update"_H:
+        valid = signal_negotiation_->video_update(hdl, j);
+        break;
       case "new_candidate"_H:
         valid = signal_negotiation_->new_candidate(hdl, j);
         break;

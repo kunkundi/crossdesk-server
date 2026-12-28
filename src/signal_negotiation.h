@@ -79,6 +79,7 @@ class SignalNegotiation {
   bool offer(websocketpp::connection_hdl hdl, const json& j);
   bool session_route(websocketpp::connection_hdl hdl, const json& j);
   bool answer(websocketpp::connection_hdl hdl, const json& j);
+  bool video_update(websocketpp::connection_hdl hdl, const json& j);
   bool new_candidate(websocketpp::connection_hdl hdl, const json& j);
   bool new_candidate_mid(websocketpp::connection_hdl hdl, const json& j);
   bool ManageInvite(websocketpp::connection_hdl hdl, const json& request,
