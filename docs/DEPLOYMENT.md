@@ -74,11 +74,18 @@ sudo python3 install-linux.py compose
 
 ### TURN 中继目的地址
 
-默认配置拒绝向三个 IPv4 私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地网段 `169.254.0.0/16` 和阿里云实例元数据地址 `100.100.100.200` 转发流量。局域网客户端仍可连接 TURN 服务并使用公网对端。
+客户端仍可通过 TCP 或 UDP 连接 Coturn。默认的 `--no-tcp-relay` 禁用 RFC 6062，Coturn 只向对端中继 UDP。请保留 TCP 监听，供无法使用 UDP 的客户端连接。
 
-如果确需通过 TURN 访问某台内网设备，在部署目录的 `compose.yaml` 中，向 `services.coturn.command` 添加一项，例如 `--allowed-peer-ip=192.168.50.20`。请替换为实际设备地址并保留五条拒绝规则。单个地址的允许规则优先于对应网段的拒绝规则。运行 `sudo docker compose config -q` 校验配置，再运行 `sudo docker compose up -d --no-deps coturn` 应用。重建会中断该实例上已有的中继会话。
+默认拒绝向 IPv4 私网、`0.0.0.0/8`、共享地址段 `100.64.0.0/10`（含阿里云实例元数据地址 `100.100.100.200`）、回环、链路本地、组播、IPv6 唯一本地地址和 IPv4 映射的 IPv6 地址中继。这些规则限制中继目的地址，局域网客户端仍可连接公网对端。
 
-使用 `--external-ip=EXTERNAL_IP/INTERNAL_IP` 映射时，Coturn 会自动放行映射中的 `INTERNAL_IP`。如果该地址还承载 SSH、Web 等服务，可用宿主机防火墙限制 Coturn 发往此地址的流量，仅放行目的端口在 `MIN_PORT` 到 `MAX_PORT` 范围内且确由 Coturn 使用的中继连接及其回包。
+`--allowed-peer-ip` 优先于对应的拒绝规则，请核查已有例外。`--external-ip=EXTERNAL_IP/INTERNAL_IP` 会自动放行 `INTERNAL_IP`，以便两端共用同一台中继。在宿主机防火墙中，将 Coturn 发往该地址的中继流量限制到由 Coturn 使用的 `MIN_PORT`–`MAX_PORT` UDP 端口，并允许回包，避免暴露本机其他 UDP 服务。
+
+**已有部署**请检查实际使用的 `services.coturn.command`。启动参数 `-n` 会忽略配置文件，单独升级信令服务也不会重建 Coturn。若仍有旧版静态用户，请撤销旧账号，按上文为信令和 Coturn 配置新的共享密钥，并一同更新两个服务。已使用临时凭据的部署更新中继规则后，执行以下命令。重建会中断该实例的中继会话。
+
+```bash
+sudo docker compose config -q
+sudo docker compose up -d --no-deps coturn
+```
 
 <a id="ice"></a>
 

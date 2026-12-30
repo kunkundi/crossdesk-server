@@ -81,6 +81,10 @@ $template.Replace('PUBLIC_IP', $publicIP).Replace('LOCAL_IP', $localIP).Replace(
 .\coturn\bin\turnserver.exe -c turnserver.conf
 ```
 
+已有部署请将新版 `turnserver.conf.example` 中的 `no-tcp-relay`、`no-multicast-peers` 和 `denied-peer-ip` 规则合并到现用的 `turnserver.conf`，核查允许列表后重启 Coturn。若仍在使用旧版静态账号，先撤销该账号，按模板配置共享密钥，再重启 Coturn 和信令服务。重启会中断中继会话。
+
+客户端仍可使用 TURN/TCP。`external-ip` 映射会自动放行本机网卡地址，请通过防火墙阻止中继访问该地址上的其他 UDP 服务。
+
 保留 Coturn 窗口。在**信令服务**的 PowerShell 窗口按 Ctrl+C 停止原进程，在安装目录设置变量再启动。两个进程使用同一个共享密钥。客户机会从信令服务取得临时凭据。
 
 ```powershell

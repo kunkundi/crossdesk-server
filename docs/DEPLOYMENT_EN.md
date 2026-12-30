@@ -74,11 +74,18 @@ All connection examples below use the Compose default, **9099**. If you change i
 
 ### TURN relay destinations
 
-The default configuration denies relay traffic to the three private IPv4 ranges (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), the link-local range `169.254.0.0/16`, and the Alibaba Cloud instance metadata address `100.100.100.200`. Clients on a LAN can still connect to TURN and reach public peers.
+Clients can still connect to Coturn over TCP or UDP. The default `--no-tcp-relay` disables RFC 6062, so Coturn relays only UDP to peers. Keep the TCP listener available for clients that cannot use UDP.
 
-If TURN must reach a specific private device, add an entry such as `--allowed-peer-ip=192.168.50.20` to `services.coturn.command` in the deployment's `compose.yaml`. Substitute the device's address and keep the five deny rules. The explicit allow takes precedence over the matching denied range. Run `sudo docker compose config -q` to validate, then `sudo docker compose up -d --no-deps coturn` to apply. Recreating the container interrupts its active relay sessions.
+The default rules deny private IPv4 networks, `0.0.0.0/8`, the shared range `100.64.0.0/10` (including Alibaba Cloud metadata at `100.100.100.200`), loopback, link-local, multicast, IPv6 unique-local and IPv4-mapped IPv6 destinations. These rules apply to relay destinations. LAN clients can still reach public peers.
 
-With an `--external-ip=EXTERNAL_IP/INTERNAL_IP` mapping, Coturn automatically allows the mapped `INTERNAL_IP`. If that address also hosts SSH, HTTP, or other services, the host firewall can restrict Coturn traffic to that address. Allow connections to relay ports within `MIN_PORT` through `MAX_PORT` that Coturn actually owns, along with their return traffic.
+Review any `--allowed-peer-ip` entries because they override matching deny rules. The `--external-ip=EXTERNAL_IP/INTERNAL_IP` mapping automatically allows `INTERNAL_IP` so both endpoints can use the same relay. To protect other local UDP services, use the host firewall to limit Coturn relay traffic to that address to UDP ports owned by Coturn within `MIN_PORT`–`MAX_PORT` and allow return traffic.
+
+**Existing deployments** should check the effective `services.coturn.command`. The `-n` flag skips the configuration file. Updating signaling alone does not recreate Coturn. If legacy static users remain, revoke them, configure a new shared secret as described above and update both services together. If you already use temporary credentials, apply the updated relay rules with the following commands. Recreating Coturn interrupts its active relay sessions.
+
+```bash
+sudo docker compose config -q
+sudo docker compose up -d --no-deps coturn
+```
 
 <a id="ice"></a>
 

@@ -114,12 +114,19 @@ static-auth-secret=$TURN_SECRET
 no-tls
 no-dtls
 no-cli
+no-tcp-relay
 no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
-denied-peer-ip=169.254.0.0-169.254.255.255
-denied-peer-ip=100.100.100.200
+denied-peer-ip=::1
+denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 syslog
 EOF
 unset TURN_SECRET
@@ -127,6 +134,10 @@ systemctl enable coturn
 systemctl restart coturn crossdesk-server
 systemctl is-active coturn crossdesk-server
 ```
+
+For an existing installation, merge the `no-tcp-relay`, `no-multicast-peers` and `denied-peer-ip` rules above into `/etc/turnserver.conf`, review any allow rules and run `systemctl restart coturn`. If you still use a legacy static account, revoke it, configure a shared secret as shown above and restart both Coturn and signaling. Restarting Coturn interrupts active relay sessions.
+
+Clients can still use TURN over TCP. Keep the address mapping for clients sharing a relay and [restrict access to other local UDP services](DEPLOYMENT_EN.md#turn-relay-destinations).
 
 Allow **3478/TCP and UDP** and **50000–60000/UDP** to reach Coturn through the firewall, cloud security group and any public NAT. NAT must preserve each relay port number. Connect two clients on different networks. With a Web controller, inspect the selected ICE candidate pair on the browser's WebRTC diagnostics page. A `relay` candidate in that pair confirms TURN carried the session traffic. If a direct pair was selected, repeat on networks where P2P is unavailable.
 

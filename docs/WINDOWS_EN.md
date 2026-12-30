@@ -81,6 +81,10 @@ $template.Replace('PUBLIC_IP', $publicIP).Replace('LOCAL_IP', $localIP).Replace(
 .\coturn\bin\turnserver.exe -c turnserver.conf
 ```
 
+For an existing installation, merge the `no-tcp-relay`, `no-multicast-peers` and `denied-peer-ip` rules from the updated `turnserver.conf.example` into the active `turnserver.conf`. Review any allow rules and restart Coturn. If you still use a legacy static account, revoke it, configure a shared secret using the template and restart both Coturn and signaling. Restarting Coturn interrupts active relay sessions.
+
+Clients can still use TURN over TCP. The `external-ip` mapping automatically allows the local interface address. Use the firewall to prevent relayed traffic from reaching other UDP services on that address.
+
 Leave Coturn running. In the **signaling server** window, press Ctrl+C to stop the original process. Set the variables below from the installation directory and restart. Both services use the same secret. Clients receive temporary credentials from the signaling server.
 
 ```powershell

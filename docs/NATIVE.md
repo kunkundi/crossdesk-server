@@ -112,12 +112,19 @@ static-auth-secret=$TURN_SECRET
 no-tls
 no-dtls
 no-cli
+no-tcp-relay
 no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
-denied-peer-ip=169.254.0.0-169.254.255.255
-denied-peer-ip=100.100.100.200
+denied-peer-ip=::1
+denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 syslog
 EOF
 unset TURN_SECRET
@@ -125,6 +132,10 @@ systemctl enable coturn
 systemctl restart coturn crossdesk-server
 systemctl is-active coturn crossdesk-server
 ```
+
+已有部署请将上面的 `no-tcp-relay`、`no-multicast-peers` 和 `denied-peer-ip` 规则合并到 `/etc/turnserver.conf`，核查允许列表后执行 `systemctl restart coturn`。若仍在使用旧版静态账号，先撤销该账号，按上文配置共享密钥，再同时重启 Coturn 和信令服务。重启会中断中继会话。
+
+客户端仍可使用 TURN/TCP。保留本机地址映射，便于两端共用中继，并按[中继目的地址说明](DEPLOYMENT.md#turn-中继目的地址)限制对本机其他 UDP 服务的访问。
 
 在防火墙、云安全组和公网 NAT 上放行或映射到 Coturn 的 **3478/TCP 和 UDP**、**50000–60000/UDP**。NAT 需保留每个中继端口的端口号。请从两个不同网络建立远控会话。在使用 Web 控制端时，可在浏览器 WebRTC 诊断页查看所选 ICE 候选对，候选类型为 `relay` 才表示流量经过 TURN。若当前选中直连候选，可在无法 P2P 直连的网络组合下复测。
 

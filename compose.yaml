@@ -106,13 +106,22 @@ services:
       - "--log-min-level=${COTURN_LOG_LEVEL:-warning}"
       - --new-log-timestamp
       - --cli=false
+      # Keep TCP client connections, but disable RFC 6062 peer connections.
+      - --no-tcp-relay
       - --no-multicast-peers
-      # Relay destinations: RFC 1918, IPv4 link-local, and Alibaba Cloud instance metadata.
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
       - --denied-peer-ip=10.0.0.0-10.255.255.255
+      # The shared IPv4 range includes Alibaba Cloud metadata (100.100.100.200).
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
-      - --denied-peer-ip=169.254.0.0-169.254.255.255
-      - --denied-peer-ip=100.100.100.200
+      # A range starting at :: also matches public IPv4 peers on Coturn 4.17.2.
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --proc-user=nobody
       - --proc-group=nogroup
     mem_limit: "${COTURN_MEMORY_LIMIT:-512m}"
